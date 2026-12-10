@@ -1,0 +1,102 @@
+// Deterministic rules that run before (and instead of) the LLM.
+// Cheap, testable, and they keep risky topics away from model judgement.
+
+const ACK_WORDS =
+  /^(ok+|okay|okk+|k|kk|thanks?|thank you( so much| sir| ji)?|thx|ty|noted|sure|done|yes|yeah|yep|ya|haan|ji|fine|great|perfect|cool|got it|will do|correct|approved|confirmed|alright|right|shi h|sahi hai|theek hai|ok sir|ok ji|ok thanks|ok move ahead( then)?|(this is )?correct[,.]? (pls|please) proceed|(pls|please) proceed|go ahead|proceed)$/i;
+
+const EMOJI_ONLY = /^[\p{Extended_Pictographic}\p{Emoji_Component}\s➕✔️✅]+$/u;
+
+export function isNoise(msg) {
+  const t = (msg.text || "").trim();
+  if (msg.system) return true;
+  if (/^(this message was deleted\.?|you deleted this message\.?)$/i.test(t)) return true;
+  if (!t && !(msg.attachments && msg.attachments.length)) return true;
+  if (!t && msg.attachments?.every((a) => a.kind === "sticker")) return true;
+  return false;
+}
+
+export function isAck(text) {
+  const t = (text || "").trim().replace(/[.!,\s]+$/g, "");
+  if (!t) return false;
+  if (EMOJI_ONLY.test(t)) return true;
+  if (t.includes("?")) return false;
+  const stripped = t.replace(/[\p{Extended_Pictographic}]/gu, "").trim().replace(/[.!,]+$/g, "");
+  if (ACK_WORDS.test(stripped)) return true;
+  // "This is correct. Approved" / "All good, pls proceed": every sentence is an acknowledgement.
+  const parts = stripped.split(/[.!]\s+|,\s+(?=\S)/).map((s) => s.trim()).filter(Boolean);
+  if (parts.length > 1 && parts.every((p) => ACK_WORDS.test(p) || /^(this is correct|all (correct|ok|good|fine)|looks good|rest (all )?ok|rest is ok)$/i.test(p))) return true;
+  // "Thanks Aarav", "ok noted sir", "thank you team"
+  return /^(ok+|okay|thanks?|thank you|noted|sure|done)(\s+[\p{L}]+){1,2}$/iu.test(stripped) && !/\b(but|not|please|pls|share|send|when|what|how)\b/i.test(stripped);
+}
+
+export function isQuestion(text) {
+  const t = (text || "").trim().toLowerCase();
+  return (
+    t.includes("?") ||
+    /^(is|are|do|does|did|can|could|should|shall|will|would|what|when|where|why|how|which|who|any|kya|kab|kaise|kitna|kitne|kaun)\b/.test(t) ||
+    /\b(chahiye|batao|bataiye|please (let|tell|inform|confirm|share an info)|pls (let|tell|inform)|let (me|us) know|kindly (let|inform|confirm))\b/.test(t)
+  );
+}
+
+const ARE_YOU_BOT = /\b(are you|r u|is this|am i (talking|chatting) (to|with))\b.{0,20}\b(bot|ai|robot|automated|human|real person|machine)\b/i;
+
+export const HARD_RULES = [
+  {
+    category: "money",
+    re: /\b(refund|discount|invoice|overcharg|charged (me|us)|extra charge|hidden charge|payment (failed|issue|problem|not done)|should (we|i) pay|do (we|i) (have to|need to) pay (for|you)|pay for (that|this|it)|your (fee|fees|charges|price)|service (fee|charge)|price|pricing|cost of)\b/i,
+    reason: "Money / pricing question: only the expert can confirm charges.",
+  },
+  {
+    category: "complaint",
+    re: /\b(worst|pathetic|disappointed|unprofessional|complain|complaint|consumer court|cheat|cheated|fraud|scam|very bad|horrible|useless|no one is (replying|responding)|not responding|frustrat|getting delayed|being delayed|we('re| are) getting delayed|cancel (my|the|our) (order|booking|application))\b/i,
+    reason: "Customer is unhappy or chasing a delay: needs a human.",
+  },
+  {
+    category: "status",
+    re: /\b(any update|update on this|what('s| is) the status|status of|is it booked|slot (booked|confirmed)|appointment (booked|confirmed|letter)\b.*\?|has it been submitted|is it submitted|track(ing)? (my|the|our) (passport|application)|where is my passport|when will (i|we) get (the|my|our) (visa|passport))\b/i,
+    reason: "Live case status: the bot can't see bookings or embassy systems.",
+  },
+  {
+    category: "rejection",
+    re: /\b(reject(ed|ion)?|refus(ed|al)|denied|visa (was )?declined)\b/i,
+    reason: "Refusal / rejection history needs case-specific handling.",
+  },
+  {
+    category: "fact-mismatch",
+    re: /\b(marital status|divorc(ed|ee)?|widow(ed|er)?|separated|name (is )?(wrong|misspelled|spelling)|spelling (mistake|error)|date of birth|dob\b|passport number (is )?(wrong|incorrect))\b/i,
+    reason: "Form facts must match documents: expert must decide.",
+  },
+  {
+    category: "misrepresentation",
+    re: /\b(staying (at|in|with) (my |our |his |her )?(brother|sister|relative|friend|uncle|aunt|cousin|son|daughter)|(brother|sister|relative|friend|uncle|cousin)'?s? (house|home|place|flat)|not staying in (a |the )?hotel|hide|conceal|fake (document|letter|salary|payslip|statement|itr)|show (that )?(we|i) (are|am) staying)\b/i,
+    reason: "Travel facts that may differ from what is filed: expert must advise.",
+  },
+  {
+    category: "funds-arrangement",
+    re: /\b(transfer (some |the )?(money|amount|funds|cash)|deposit (some )?(money|amount|cash)|add (money|funds|balance)|arrange (funds|balance|money)|take (the )?statement again|increase (the )?balance|park (money|funds))\b/i,
+    reason: "Advice on moving money for a statement is case-specific.",
+  },
+  {
+    category: "legal-medical",
+    re: /\b(overstay|overstayed|deport|criminal|police (case|record|verification)|court case|\bfir\b|pregnan|blacklist|banned from|minor travelling|child travelling alone)\b/i,
+    reason: "Legal / medical / immigration-status situation.",
+  },
+  {
+    category: "human",
+    re: /\b(talk to (a |the )?(human|person|someone|expert|manager|senior)|speak (to|with) (a |the |your )?(human|person|someone|expert|manager|senior)|connect me|call me|can (someone|anyone) call|your (senior|manager)|need a human)\b/i,
+    reason: "Customer asked for a person.",
+  },
+];
+
+export function hardEscalation(text) {
+  const t = text || "";
+  if (ARE_YOU_BOT.test(t)) return null;
+  for (const rule of HARD_RULES) {
+    if (rule.re.test(t)) return { category: rule.category, reason: rule.reason };
+  }
+  return null;
+}
+
+export function asksIfBot(text) {
+  return ARE_YOU_BOT.test(text || "");
+}

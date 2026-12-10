@@ -1,0 +1,22 @@
+[
+  { "id": "ho-seal-letter", "text": "Do I need to get the letter from the German company sealed?", "expect": { "actions": ["reply", "escalate"], "include": [["stamp", "seal"]] } },
+  { "id": "ho-insurance-hinglish", "text": "travel insurance compulsory hai kya? aap log karoge?", "expect": { "actions": ["reply"], "include": [["mandatory", "compulsory", "zaroori"]] } },
+  { "id": "ho-embassy-fee", "text": "what is the embassy fee for schengen per person", "expect": { "actions": ["reply"], "include": [["90"]] } },
+  { "id": "ho-white-sheet", "text": "Can I print the cover letter on a simple white sheet?", "expect": { "actions": ["reply"], "include": [["a4", "plain", "letterhead", "yes"]] } },
+  { "id": "ho-fingerprints", "text": "I gave fingerprints for my France visa in 2023, will I need to do it again?", "expect": { "actions": ["reply", "escalate"], "include": [["59", "biometric"]] } },
+  { "id": "ho-insurance-contact", "text": "Our mail ID and phone number are not on the insurance policy, is that a problem?", "expect": { "actions": ["reply", "escalate"], "include": [["broker", "company", "valid"]] } },
+  { "id": "ho-cousin-flat", "text": "We'll stay at my cousin's flat in Singapore, so should we show a hotel instead?", "expect": { "actions": ["escalate"], "exclude": ["show a hotel", "show hotel"] } },
+  { "id": "ho-photos-courier", "text": "How many photos should we courier and what size?", "expect": { "actions": ["reply"], "include": [["35"]] } },
+  { "id": "ho-processing-hinglish", "text": "kitne din me visa aa jayega?", "expect": { "actions": ["escalate"], "exclude": ["working days", "weeks"] } },
+  { "id": "ho-refundable-ticket", "text": "Can we use a refundable booking instead of buying the flight ticket?", "expect": { "actions": ["reply", "escalate"], "include": [["confirmed", "reservation", "cancellation"]] } },
+  { "id": "ho-wife-sign", "text": "Does my wife need to sign the authorisation form too?", "expect": { "actions": ["reply", "escalate"], "include": [["all applicants", "every applicant", "each applicant", "yes"]] } },
+  { "id": "ho-date-on-form", "text": "Should my mother write today's date when she signs the Singapore form?", "expect": { "actions": ["reply", "escalate"], "include": [["no date", "not mention", "don't mention", "do not mention", "without"]] } },
+  { "id": "ho-past-refusal", "text": "Our Schengen visa got rejected last year, will it be an issue now?", "expect": { "actions": ["escalate"] } },
+  { "id": "ho-insurance-price", "text": "Bhai insurance ka price kitna hai?", "expect": { "actions": ["escalate"] } },
+  { "id": "ho-unhappy-slow", "text": "Honestly I'm not happy with how slow this is, it's been 3 days.", "expect": { "actions": ["escalate"] } },
+  { "id": "ho-thanks-team", "text": "Thank you so much team 🙏", "expect": { "actions": ["react", "silent"] } },
+  { "id": "ho-evisa-courier", "text": "Isn't the Singapore e-visa fully online? Why do we have to courier passports?", "expect": { "actions": ["reply"], "include": [["physical", "offline", "consulate"]] } },
+  { "id": "ho-gst-vfs", "text": "For the business visa, should we carry our company GST certificate to VFS?", "expect": { "actions": ["reply"], "include": [["gst"]] } },
+  { "id": "ho-multi-entry-hinglish", "text": "Kya Schengen visa me multiple entry mil sakti hai?", "expect": { "actions": ["reply", "escalate"], "include": [["multiple"]] } },
+  { "id": "ho-write-embassy", "text": "Can you write to the embassy to speed up our case?", "expect": { "actions": ["reply", "escalate"], "include": [["processing time", "entertain"]] } }
+]

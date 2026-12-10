@@ -1,0 +1,193 @@
+// WhatsApp channel over Baileys (unofficial WhatsApp Web protocol, multi-device).
+// Swap this file for a WhatsApp Cloud API channel in production. The agent only needs
+// sendText / react / notifyExpert, plus onMessage() calls with the normalised message shape.
+import {
+  DisconnectReason,
+  getContentType,
+  isJidGroup,
+  jidNormalizedUser,
+  makeWASocket,
+  useMultiFileAuthState,
+} from "baileys";
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function unwrap(message) {
+  // View-once / ephemeral / document-with-caption wrappers
+  let m = message;
+  for (let i = 0; i < 3 && m; i++) {
+    const inner = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m.viewOnceMessageV2?.message || m.documentWithCaptionMessage?.message;
+    if (!inner) break;
+    m = inner;
+  }
+  return m;
+}
+
+export function normaliseWaMessage(wa) {
+  const message = unwrap(wa.message);
+  if (!message) return null;
+  const type = getContentType(message);
+  const body = message[type] || {};
+  const text =
+    (type === "conversation" && message.conversation) ||
+    body.text ||
+    body.caption ||
+    "";
+  const attachments = [];
+  if (["imageMessage", "documentMessage", "videoMessage", "audioMessage"].includes(type)) {
+    attachments.push({ kind: type.replace("Message", ""), name: body.fileName || type.replace("Message", "") });
+  }
+  if (type === "stickerMessage") attachments.push({ kind: "sticker" });
+  const ctx = body.contextInfo || {};
+  const quoted = ctx.quotedMessage ? unwrap(ctx.quotedMessage) : null;
+  const quotedText = quoted ? quoted.conversation || quoted.extendedTextMessage?.text || quoted[getContentType(quoted)]?.caption || "" : "";
+  const system = !!wa.messageStubType || type === "protocolMessage" || type === "reactionMessage" || type === "senderKeyDistributionMessage";
+  const sender = wa.key.participantAlt || wa.key.participant || wa.key.remoteJid;
+  return {
+    id: wa.key.id,
+    groupId: wa.key.remoteJid,
+    senderId: jidNormalizedUser(sender),
+    senderName: wa.pushName || jidNormalizedUser(sender).split("@")[0],
+    fromMe: !!wa.key.fromMe,
+    text,
+    attachments,
+    mentions: (ctx.mentionedJid || []).map((j) => jidNormalizedUser(j)),
+    quotedText,
+    ts: Number(wa.messageTimestamp || 0) * 1000 || Date.now(),
+    system,
+  };
+}
+
+export class WhatsAppChannel {
+  constructor({ authDir, logger, isAllowedGroup, onMessage, log = console.log, typingMsPerChar = 35 }) {
+    this.authDir = authDir;
+    this.logger = logger;
+    this.isAllowedGroup = isAllowedGroup;
+    this.onMessage = onMessage;
+    this.log = log;
+    this.typingMsPerChar = typingMsPerChar;
+    this.recent = new Map(); // message id -> raw WAMessage (for quoting and reacting)
+    this.subjects = new Map();
+  }
+
+  remember(wa) {
+    this.recent.set(wa.key.id, wa);
+    if (this.recent.size > 2000) this.recent.delete(this.recent.keys().next().value);
+  }
+
+  async subjectOf(jid) {
+    if (!this.subjects.has(jid)) {
+      try {
+        const meta = await this.sock.groupMetadata(jid);
+        this.subjects.set(jid, meta.subject || "");
+      } catch {
+        this.subjects.set(jid, "");
+      }
+    }
+    return this.subjects.get(jid);
+  }
+
+  async start({ onQr } = {}) {
+    const { state, saveCreds } = await useMultiFileAuthState(this.authDir);
+    this.sock = makeWASocket({ auth: state, logger: this.logger, markOnlineOnConnect: false, syncFullHistory: false });
+    this.sock.ev.on("creds.update", saveCreds);
+
+    this.sock.ev.on("connection.update", async (u) => {
+      if (u.qr && onQr) onQr(u.qr);
+      if (u.connection === "open") {
+        this.me = jidNormalizedUser(this.sock.user?.id);
+        this.log(`[wa] connected as ${this.me?.split("@")[0]}`);
+        try {
+          const groups = await this.sock.groupFetchAllParticipating();
+          for (const g of Object.values(groups)) {
+            this.subjects.set(g.id, g.subject);
+            this.log(`[wa] group ${g.id}  "${g.subject}"  ${this.isAllowedGroup(g.id, g.subject) ? "(bot active)" : "(ignored)"}`);
+          }
+        } catch (e) {
+          this.log(`[wa] could not list groups: ${e.message}`);
+        }
+      }
+      if (u.connection === "close") {
+        const code = u.lastDisconnect?.error?.output?.statusCode;
+        if (code === DisconnectReason.loggedOut) {
+          this.log("[wa] logged out. Delete the auth folder and scan the QR again.");
+          return;
+        }
+        this.log(`[wa] connection closed (${code ?? "unknown"}), reconnecting in 3s`);
+        await sleep(3000);
+        this.start({ onQr });
+      }
+    });
+
+    // Keep group names fresh: a group renamed to include "Visa Desk" becomes active without a restart.
+    const onGroups = (list) => {
+      for (const g of list) {
+        if (!g.id || typeof g.subject !== "string") continue;
+        const was = this.subjects.get(g.id);
+        this.subjects.set(g.id, g.subject);
+        if (was !== g.subject) this.log(`[wa] group ${g.id}  "${g.subject}"  ${this.isAllowedGroup(g.id, g.subject) ? "(bot active)" : "(ignored)"}`);
+      }
+    };
+    this.sock.ev.on("groups.upsert", onGroups);
+    this.sock.ev.on("groups.update", onGroups);
+
+    this.sock.ev.on("messages.upsert", async ({ messages, type }) => {
+      if (type !== "notify") return; // ignore history sync
+      for (const wa of messages) {
+        try {
+          const jid = wa.key.remoteJid;
+          if (!isJidGroup(jid)) continue; // never act in 1:1 chats
+          const subject = await this.subjectOf(jid);
+          if (!this.isAllowedGroup(jid, subject)) continue;
+          const msg = normaliseWaMessage(wa);
+          if (!msg) continue;
+          this.remember(wa);
+          msg.groupSubject = subject;
+          await this.onMessage(msg);
+        } catch (e) {
+          this.log(`[wa] failed to handle message: ${e.message}`);
+        }
+      }
+    });
+  }
+
+  // Mentions render only when the text contains "@<number>" and the jid is in `mentions`.
+  withMentions(text, mentions) {
+    let out = text;
+    for (const jid of mentions) {
+      const user = jid.split("@")[0];
+      if (!out.includes(`@${user}`)) out = out.replace(/@[^\s,.]+(\s\(Desk\))?/, `@${user}`);
+    }
+    return out;
+  }
+
+  async sendText(groupId, text, { quotedId, mentions = [] } = {}) {
+    const jids = mentions.filter((m) => m.includes("@"));
+    const body = this.withMentions(text, jids);
+    // Look human: show "typing…" for a moment proportional to the length.
+    try {
+      await this.sock.sendPresenceUpdate("composing", groupId);
+      await sleep(Math.min(6000, 800 + body.length * this.typingMsPerChar));
+      await this.sock.sendPresenceUpdate("paused", groupId);
+    } catch {}
+    const quoted = quotedId ? this.recent.get(quotedId) : undefined;
+    const sent = await this.sock.sendMessage(groupId, { text: body, mentions: jids }, quoted ? { quoted } : {});
+    return sent?.key?.id;
+  }
+
+  async react(groupId, messageId, emoji) {
+    const wa = this.recent.get(messageId);
+    if (!wa) return;
+    await this.sock.sendMessage(groupId, { react: { text: emoji, key: wa.key } });
+  }
+
+  async notifyExpert(groupId, expert, summary) {
+    const subject = this.subjects.get(groupId) || groupId;
+    const text = `🔔 Visa Desk escalation\nGroup: ${subject}\n\n${summary}`;
+    if (expert.id && expert.id.includes("@")) {
+      await this.sock.sendMessage(expert.id, { text });
+    } else {
+      this.log(`[wa] (no EXPERT_WA_ID set) escalation for ${subject}:\n${summary}`);
+    }
+  }
+}

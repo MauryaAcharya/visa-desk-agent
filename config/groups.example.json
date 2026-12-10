@@ -1,0 +1,13 @@
+{
+  "1203630000000000@g.us": {
+    "caseId": "VD-DEU-00999",
+    "country": "Germany",
+    "visaType": "Business",
+    "expert": { "name": "Asha", "contact": "+91 9xxxx xxxxx", "id": "9190000xxxxx@s.whatsapp.net" },
+    "agency": "Star Travels",
+    "roles": {
+      "9190000xxxxx@s.whatsapp.net": "staff",
+      "9198000xxxxx@s.whatsapp.net": "agency"
+    }
+  }
+}
