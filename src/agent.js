@@ -204,7 +204,7 @@ export class DeskAgent {
       );
     }
 
-    // 3. An human expert is active: step back, but come back if the question sits unanswered.
+    // 3. a human expert is active: step back, but come back if the question sits unanswered.
     const staffActive = c.lastStaffAt && now - c.lastStaffAt < this.config.staffCooldownMs;
     if (!skipCooldown && staffActive && !forUs.some((m) => this.mentionsBot(m)) && !forUs.some((m) => asksIfBot(m.text))) {
       const wait = c.lastStaffAt + this.config.staffCooldownMs - now;

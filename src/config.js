@@ -64,7 +64,7 @@ export function getConfig(overrides = {}) {
     batchMaxMs: num(env.BATCH_MAX_MS, 25000), //      never hold a burst longer than this
     // How long to show "typing…" before a reply, in total. Time spent thinking counts towards it.
     typingMaxMs: num(env.TYPING_MAX_MS, 2500),
-    // If an human expert posted in the group within this window, the bot stays out unless
+    // If a human expert posted in the group within this window, the bot stays out unless
     // it is mentioned or something must be escalated.
     staffCooldownMs: num(env.STAFF_COOLDOWN_MS, 5 * 60 * 1000),
     // Don't re-escalate the same group more often than this.

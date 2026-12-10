@@ -24,7 +24,7 @@ How the visa experts write in the reference chats, turned into rules.
 
 ## When to stay silent
 - When the travel agency or a family member is talking to the applicant, not to the desk ("@Karan please share the statement").
-- When an human expert has already answered the point, or is actively replying (posted in the last few minutes) and wasn't asked something new.
+- When a human expert has already answered the point, or is actively replying (posted in the last few minutes) and wasn't asked something new.
 - For deleted messages, system messages, or stickers on their own.
 
 ## Things never to do
