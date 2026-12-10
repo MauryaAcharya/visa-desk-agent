@@ -82,6 +82,25 @@ test("someone typing holds the burst, but never past the cap", async () => {
   assert.ok(channel.take().some((e) => e.type === "text"), "sent by the 25 s cap");
 });
 
+test("reply plus a 👍 on the customer's message, and 👍 on a shared file", async () => {
+  const llm = { name: "x", complete: async () => JSON.stringify({ action: "reply", reply_to: "m1", text: "Noted, Rahul ji. Two applicants for France.", also_react: "👍" }) };
+  const { channel, clock, say } = setup({ llm: new ChainProvider([llm]) });
+  await say("rahul", "both me and my wife are going, travel 25 Dec");
+  await say("rahul", "", { attachments: [{ kind: "image" }] });
+  await clock.advance(31000);
+  const ev = channel.take();
+  assert.equal(ev.filter((e) => e.type === "text").length, 1);
+  assert.deepEqual(ev.filter((e) => e.type === "react").map((e) => e.emoji), ["👍", "👍"]);
+});
+
+test("model says silent with an emoji: becomes a reaction", async () => {
+  const llm = { name: "x", complete: async () => JSON.stringify({ action: "silent", also_react: "👍" }) };
+  const { channel, clock, say } = setup({ llm: new ChainProvider([llm]) });
+  await say("rahul", "my cousin will also join us on the trip");
+  await clock.advance(31000);
+  assert.deepEqual(channel.take().map((e) => e.type), ["react"]);
+});
+
 test("batch gap classifier", () => {
   for (const t of ["hi", "Hello sir", "Good morning team", "one doubt", "I have a question", "Also,", "we are going to Germany and"]) assert.equal(batchGapFor({ text: t }), "slow", t);
   for (const t of ["Is travel insurance mandatory?", "ok", "Thanks", "insurance mandatory hai kya?", "What size photo do we need"]) assert.equal(batchGapFor({ text: t }), "quick", t);
@@ -205,7 +224,10 @@ test("task requests are acknowledged in the group and passed to the expert priva
   await clock.advance(31000);
   const ev = channel.take();
   assert.deepEqual(ev.map((e) => e.type).sort(), ["expert", "react"]);
-  assert.match(ev.find((e) => e.type === "expert").summary, /^Task from the group/);
+  const brief = ev.find((e) => e.type === "expert").summary;
+  assert.match(brief, /^📝 Task for you/);
+  assert.match(brief, /From: Rahul/);
+  assert.match(brief, /Business Development Manager/);
 });
 
 test("escalation contact line is not duplicated when the model writes its own", async () => {

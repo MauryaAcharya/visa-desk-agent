@@ -12,13 +12,26 @@ import {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+const WRAPPERS = [
+  "ephemeralMessage",
+  "viewOnceMessage",
+  "viewOnceMessageV2",
+  "viewOnceMessageV2Extension",
+  "documentWithCaptionMessage",
+  "associatedChildMessage",
+  "groupMentionedMessage",
+  "botInvokeMessage",
+  "lottieStickerMessage",
+];
+const NOT_MEDIA = new Set(["conversation", "extendedTextMessage", "protocolMessage", "reactionMessage", "senderKeyDistributionMessage", "messageContextInfo", "pollUpdateMessage", "keepInChatMessage", "pinInChatMessage"]);
+
 function unwrap(message) {
-  // View-once / ephemeral / document-with-caption wrappers
+  // View-once / ephemeral / document-with-caption / album-child wrappers
   let m = message;
-  for (let i = 0; i < 3 && m; i++) {
-    const inner = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m.viewOnceMessageV2?.message || m.documentWithCaptionMessage?.message;
-    if (!inner) break;
-    m = inner;
+  for (let i = 0; i < 4 && m; i++) {
+    const key = WRAPPERS.find((k) => m[k]?.message);
+    if (!key) break;
+    m = m[key].message;
   }
   return m;
 }
@@ -34,10 +47,12 @@ export function normaliseWaMessage(wa) {
     body.caption ||
     "";
   const attachments = [];
-  if (["imageMessage", "documentMessage", "videoMessage", "audioMessage"].includes(type)) {
-    attachments.push({ kind: type.replace("Message", ""), name: body.fileName || type.replace("Message", "") });
+  // Any non-text message type (image, document, video, voice note, sticker, contact, location,
+  // album, poll…) counts as an attachment, so the bot can acknowledge it.
+  if (type && !NOT_MEDIA.has(type) && type.endsWith("Message")) {
+    const kind = type.replace(/Message$/, "").replace(/^ptv$/, "video").replace(/^album$/, "photos");
+    attachments.push({ kind, name: body.fileName || body.title || kind });
   }
-  if (type === "stickerMessage") attachments.push({ kind: "sticker" });
   const ctx = body.contextInfo || {};
   const quoted = ctx.quotedMessage ? unwrap(ctx.quotedMessage) : null;
   const quotedText = quoted ? quoted.conversation || quoted.extendedTextMessage?.text || quoted[getContentType(quoted)]?.caption || "" : "";
@@ -229,9 +244,14 @@ export class WhatsAppChannel {
 
   async notifyExpert(groupId, expert, summary) {
     const subject = this.subjects.get(groupId) || groupId;
-    const text = `🔔 Visa Desk escalation\nGroup: ${subject}\n\n${summary}`;
+    const text = `*Visa Desk* · group "${subject}"\n${summary}`;
     if (expert.id && expert.id.includes("@")) {
-      await this.sock.sendMessage(expert.id, { text });
+      try {
+        await this.sock.sendMessage(expert.id, { text });
+        this.log(`[wa] expert notified (${expert.id.split("@")[0].slice(-4).padStart(8, "•")})`);
+      } catch (e) {
+        this.log(`[wa] could not message the expert: ${e.message}\n${text}`);
+      }
     } else {
       this.log(`[wa] (no EXPERT_WA_ID set) escalation for ${subject}:\n${summary}`);
     }

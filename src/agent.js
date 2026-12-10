@@ -235,12 +235,25 @@ export class DeskAgent {
     if (!batch.some((m) => m.id === out.reply_to)) out.reply_to = batch[batch.length - 1].id;
     if (typeof out.text !== "string") out.text = "";
     // Never echo redaction tokens or anything that looks like a secret.
-    out.text = redact(out.text.replace(/\[(PHONE|EMAIL|PASSPORT|PAN|AADHAAR|ACCOUNT|NUMBER|REDACTED)\]/g, "")).trim().slice(0, 1500);
+    out.text = redact(out.text.replace(/@?\[(PHONE|EMAIL|PASSPORT|PAN|AADHAAR|ACCOUNT|NUMBER|REDACTED)\]/g, "")).trim().slice(0, 1500);
+    // "@Rahul Mehta" / "@your visa expert" render as broken mentions: use plain names.
+    // Real mentions are added by the channel from the mentions list.
+    out.text = out.text.replace(/@(?=[\p{L}])/gu, "").replace(/[ \t]{2,}/g, " ");
     if (out.action === "reply" && !out.text) {
       out.action = "escalate";
       out.reason = `Empty reply from model. ${out.reason || ""}`.trim();
     }
+    const REACTIONS = ["👍", "🙏", "🎉", "👋", "❤️", "✅", "😊"];
+    const pick = (e) => (typeof e === "string" ? REACTIONS.find((r) => e.includes(r.replace("️", ""))) || "" : "");
+    out.emoji = pick(out.emoji);
+    out.also_react = pick(out.also_react);
+    // "silent" but with an emoji means "just react".
+    if (out.action === "silent" && (out.emoji || out.also_react)) {
+      out.action = "react";
+      out.emoji ||= out.also_react;
+    }
     if (out.action === "react" && !out.emoji) out.emoji = "👍";
+    if (out.action === "react") out.also_react = "";
     return out;
   }
 
@@ -257,35 +270,69 @@ export class DeskAgent {
         summary: d.expert_summary,
         silent: d.silentHandover,
         provider: d.provider,
+        alsoReact: d.also_react,
       });
     }
     this.mergeCaseUpdates(c, d.case_updates);
     // Task requests ("change my designation", "book Tuesday 12 PM"): acknowledge in the group,
     // and pass the task to the expert privately. The bot can't edit forms or book slots itself.
     if (typeof d.notify_expert === "string" && d.notify_expert.trim()) {
-      await this.channel.notifyExpert(c.groupId, this.expertFor(c.groupId), `Task from the group: ${redact(d.notify_expert.trim()).slice(0, 500)}`);
+      const target = batch.find((m) => m.id === d.reply_to) || batch[batch.length - 1];
+      await this.channel.notifyExpert(c.groupId, this.expertFor(c.groupId), this.expertBrief(c, target, { title: "📝 Task for you", what: redact(d.notify_expert.trim()).slice(0, 500), batch }));
     }
     return this.finish(c, d, batch);
   }
 
-  async escalate(c, msg, { category, reason, batch, text = "", summary = "", silent = false, provider }) {
+  // The private message the expert gets: who, what they said, why it needs a human, case facts
+  // (including dates and deadlines), and the last few customer messages for context.
+  expertBrief(c, msg, { title, what, why = "", summary = "", batch = [msg] }) {
+    const caseLine = [c.caseId, c.country, c.visaType, c.travelDates && `travel ${c.travelDates}`, c.submissionCity && `submits in ${c.submissionCity}`, c.stage && `stage: ${c.stage}`]
+      .filter(Boolean)
+      .join(" · ");
+    const people = [...new Set(c.messages.filter((m) => m.role === "customer" || m.role === "agency").map((m) => m.senderName))].slice(0, 6).join(", ");
+    const ids = new Set(batch.map((m) => m.id));
+    const recent = c.messages
+      .filter((m) => (m.role === "customer" || m.role === "agency") && !ids.has(m.id) && (m.text || m.attachments?.length))
+      .slice(-3)
+      .map((m) => `  • ${m.senderName}: ${redact(m.text || `[${m.attachments.map((a) => a.kind).join(", ")}]`).slice(0, 140)}`);
+    const said = batch
+      .filter((m) => m.role !== "bot")
+      .map((m) => `  • ${m.senderName}: ${redact(m.text || `[${m.attachments.map((a) => a.kind).join(", ")}]`).slice(0, 300)}`);
+    return [
+      title,
+      `From: ${msg.senderName} (${msg.role})`,
+      `Message:\n${said.join("\n")}`,
+      what && `What's needed: ${what}`,
+      why && `Why: ${why}`,
+      summary && `Summary: ${redact(summary).slice(0, 600)}`,
+      caseLine && `Case: ${caseLine}`,
+      people && `People in this case: ${people}`,
+      c.notes?.length ? `Notes: ${c.notes.slice(-3).join(" | ")}` : "",
+      recent.length ? `Earlier:\n${recent.join("\n")}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  async escalate(c, msg, { category, reason, batch, text = "", summary = "", silent = false, provider, alsoReact = "" }) {
     const now = this.clock();
     const expert = this.expertFor(c.groupId);
-    const repeat = c.openEscalation && c.openEscalation.category === category && now - c.openEscalation.at < this.config.reEscalateMs;
-    const brief =
-      summary ||
-      `${msg.senderName} (${msg.role}) asked: "${redact(msg.text).slice(0, 300)}"\nReason: ${reason}\nCase: ${[c.caseId, c.country, c.visaType, `stage ${c.stage}`].filter(Boolean).join(" · ")}`;
+    // Only a repeated status chase ("any update?") is handled quietly. A new complaint or a new
+    // question always gets a holding message, so the customer never feels ignored.
+    const repeat = category === "status" && c.openEscalation?.category === category && now - c.openEscalation.at < this.config.reEscalateMs;
+    const title = repeat ? "🔁 Customer followed up again" : silent ? "⚠️ Bot could not answer (model unavailable)" : "🔔 Needs you";
+    const brief = this.expertBrief(c, msg, { title, why: reason, summary, batch });
 
     if (repeat || silent) {
-      await this.channel.notifyExpert(c.groupId, expert, `${repeat ? "Customer followed up again. " : "Bot could not answer (model unavailable). "}${brief}`);
-      return this.finish(c, { action: "silent", reason: repeat ? `Already escalated (${category}); expert re-notified.` : reason, provider }, batch, { escalatedQuietly: true });
+      await this.channel.notifyExpert(c.groupId, expert, brief);
+      return this.finish(c, { action: "silent", reason: repeat ? `Already escalated (${category}); expert re-notified.` : reason, provider, reply_to: msg.id, also_react: alsoReact }, batch, { escalatedQuietly: true });
     }
 
     const holding = this.holdingMessage(category, msg, expert, text);
     await this.channel.notifyExpert(c.groupId, expert, brief);
     c.openEscalation = { category, at: now, question: redact(msg.text), msgId: msg.id };
     c.stats.escalations += 1;
-    return this.finish(c, { action: "escalate", reply_to: msg.id, text: holding, reason, provider, mentions: expert.id ? [expert.id] : [] }, batch);
+    return this.finish(c, { action: "escalate", reply_to: msg.id, text: holding, reason, provider, mentions: expert.id ? [expert.id] : [], also_react: alsoReact }, batch);
   }
 
   holdingMessage(category, msg, expert, modelText) {
@@ -337,6 +384,19 @@ export class DeskAgent {
     } else {
       c.stats.silent += 1;
     }
+    // Human touches: an extra reaction on the customer's message, and a 👍 on any file shared in
+    // the batch (unless that exact message already got this action's reaction).
+    const reacted = new Set(d.action === "react" ? [d.reply_to] : []);
+    if (d.also_react && d.reply_to && !reacted.has(d.reply_to) && batch.some((m) => m.id === d.reply_to && m.role !== "bot")) {
+      await this.safeReact(c.groupId, d.reply_to, d.also_react);
+      reacted.add(d.reply_to);
+    }
+    for (const m of batch) {
+      if (m.attachments?.length && !reacted.has(m.id) && m.role !== "bot") {
+        await this.safeReact(c.groupId, m.id, "👍");
+        reacted.add(m.id);
+      }
+    }
     this.store.save(c);
     const record = {
       at: new Date(now).toISOString(),
@@ -347,10 +407,19 @@ export class DeskAgent {
       batch: batch.map((m) => ({ id: m.id, role: m.role, text: redact(m.text).slice(0, 200) })),
       ...(d.text ? { text: d.text } : {}),
       ...(d.emoji ? { emoji: d.emoji } : {}),
+      ...(d.also_react ? { also_react: d.also_react } : {}),
       ...extra,
     };
     this.store.logDecision(record);
     this.log(record);
     return record;
+  }
+
+  async safeReact(groupId, messageId, emoji) {
+    try {
+      await this.channel.react(groupId, messageId, emoji);
+    } catch (e) {
+      this.log(`[agent] reaction failed: ${e.message}`);
+    }
   }
 }

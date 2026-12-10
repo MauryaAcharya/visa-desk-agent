@@ -66,7 +66,7 @@ export const HARD_RULES = [
   },
   {
     category: "complaint",
-    re: /\b(worst|pathetic|disappointed|unprofessional|complain|complaint|consumer court|cheat|cheated|fraud|scam|very bad|horrible|useless|no one is (replying|responding)|not responding|frustrat|getting delayed|being delayed|we('re| are) getting delayed|cancel (my|the|our) (order|booking|application))\b/i,
+    re: /\b(worst|pathetic|disappointed|unprofessional|complain|complaint|consumer court|cheat|cheated|fraud|scam|very bad|horrible|useless|no one is (replying|responding)|not responding|frustrat|getting delayed|being delayed|we('re| are) getting delayed|cancel (my|the|our) (order|booking|application)|(do ?n[o']?t|dont|didn'?t|did not) like (your|the|this) (service|work|team|response)|not (happy|satisfied) with|unhappy|bad service|poor service|rude|bekar|bakwas|ghatiya)\b/i,
     reason: "Customer is unhappy or chasing a delay: needs a human.",
   },
   {
