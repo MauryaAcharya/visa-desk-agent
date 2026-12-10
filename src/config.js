@@ -7,6 +7,9 @@ export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 export function loadEnv(file = join(ROOT, ".env")) {
   if (!existsSync(file)) return;
+  // If a key appears twice in .env, the LAST line wins (people append new values at the bottom).
+  // Real environment variables still beat the file.
+  const fromFile = {};
   for (const raw of readFileSync(file, "utf8").split(/\r?\n/)) {
     const line = raw.trim();
     if (!line || line.startsWith("#")) continue;
@@ -17,6 +20,9 @@ export function loadEnv(file = join(ROOT, ".env")) {
     if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
       val = val.slice(1, -1);
     }
+    fromFile[key] = val;
+  }
+  for (const [key, val] of Object.entries(fromFile)) {
     if (process.env[key] === undefined) process.env[key] = val;
   }
 }
