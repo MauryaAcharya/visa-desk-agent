@@ -22,6 +22,12 @@ export class RecordingChannel {
     this.events.push({ type: "react", groupId, messageId, emoji });
     if (this.print) console.log(this.c("yellow", `   ${emoji} reacted to ${messageId}`));
   }
+  async deleteMessage(groupId, messageId) {
+    this.events.push({ type: "delete", groupId, messageId });
+  }
+  async addParticipants(groupId, jids) {
+    this.events.push({ type: "add", groupId, jids });
+  }
   async notifyExpert(groupId, expert, summary) {
     this.events.push({ type: "expert", groupId, expert: expert.name, summary });
     if (this.print) console.log(this.c("magenta", `   🔔 private note to ${expert.name}:\n   ${summary.replace(/\n/g, "\n   ")}`));

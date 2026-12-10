@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visa Desk · Console</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #0f172a; --ink-2: #475569; --ink-3: #94a3b8;
+    --line: #e5e7eb; --accent: #0f766e; --accent-2: #115e59; --accent-soft: #e6f4f2;
+    --warn: #b45309; --warn-soft: #fef3c7; --bad: #b91c1c; --bad-soft: #fee2e2; --ok: #15803d; --ok-soft: #dcfce7;
+    --wa: #d9fdd3; --radius: 10px; --shadow: 0 1px 2px rgba(15,23,42,.04), 0 4px 16px rgba(15,23,42,.06);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 "Inter", "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--bg); }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  .app { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
+  aside { background: #0b1220; color: #cbd5e1; display: flex; flex-direction: column; padding: 20px 14px; position: sticky; top: 0; height: 100vh; }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 22px; }
+  .logo { width: 32px; height: 32px; border-radius: 8px; background: linear-gradient(135deg, #14b8a6, #0f766e); display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 13px; letter-spacing: .5px; }
+  .brand b { color: #fff; font-size: 15px; display: block; line-height: 1.2; }
+  .brand small { color: #64748b; font-size: 12px; }
+  nav button { width: 100%; display: flex; align-items: center; gap: 10px; background: none; border: 0; color: #94a3b8; padding: 9px 10px; border-radius: 8px; cursor: pointer; text-align: left; font-weight: 500; }
+  nav button:hover { background: #111a2e; color: #e2e8f0; }
+  nav button.on { background: #14213a; color: #fff; }
+  nav svg { width: 17px; height: 17px; flex: none; }
+  .conn { margin-top: auto; padding: 12px 10px; border-radius: 8px; background: #111a2e; font-size: 12.5px; }
+  .conn .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #64748b; vertical-align: 1px; }
+  .conn .dot.ok { background: #22c55e; box-shadow: 0 0 0 3px rgba(34,197,94,.18); }
+  .conn .dot.bad { background: #ef4444; }
+  .conn small { display: block; color: #64748b; margin-top: 2px; }
+  main { padding: 28px 36px 60px; max-width: 1240px; width: 100%; }
+  header.top { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -.01em; }
+  .sub { color: var(--ink-2); margin: 2px 0 0; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--panel); padding: 8px 14px; border-radius: 8px; cursor: pointer; font-weight: 500; white-space: nowrap; }
+  .btn:hover { border-color: #cbd5e1; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: var(--accent-2); }
+  .btn.ghost { border-color: transparent; background: none; color: var(--ink-2); padding: 6px 8px; }
+  .btn.ghost:hover { background: #f1f5f9; color: var(--ink); }
+  .btn.danger { color: var(--bad); }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .btn.sm { padding: 5px 10px; font-size: 13px; }
+  .grid { display: grid; gap: 16px; }
+  .kpis { grid-template-columns: repeat(5, 1fr); margin-bottom: 22px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+  .kpi { padding: 16px 18px; }
+  .kpi span { color: var(--ink-2); font-size: 12.5px; font-weight: 500; }
+  .kpi b { display: block; font-size: 26px; font-weight: 650; letter-spacing: -.02em; margin-top: 4px; }
+  .kpi small { color: var(--ink-3); }
+  .card-h { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .card-h h2 { font-size: 15px; margin: 0; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; font-weight: 600; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; padding: 10px 18px; background: #fafbfc; border-bottom: 1px solid var(--line); }
+  td { padding: 12px 18px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+  .card { overflow-x: auto; }
+  td b { white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr.click { cursor: pointer; }
+  tbody tr.click:hover { background: #fafbfc; }
+  .muted { color: var(--ink-2); }
+  .faint { color: var(--ink-3); font-size: 12.5px; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #f1f5f9; color: var(--ink-2); white-space: nowrap; }
+  .pill.ok { background: var(--ok-soft); color: var(--ok); }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  .pill.bad { background: var(--bad-soft); color: var(--bad); }
+  .pill.acc { background: var(--accent-soft); color: var(--accent); }
+  .row-actions { display: flex; gap: 4px; justify-content: flex-end; }
+  .empty { padding: 44px 20px; text-align: center; color: var(--ink-2); }
+  .empty b { display: block; color: var(--ink); font-size: 15px; margin-bottom: 4px; }
+  /* Drawer and modal */
+  .scrim { position: fixed; inset: 0; background: rgba(15,23,42,.38); display: none; z-index: 20; }
+  .scrim.on { display: block; }
+  .drawer { position: fixed; top: 0; right: 0; height: 100vh; width: min(560px, 100vw); background: var(--panel); z-index: 21; transform: translateX(100%); transition: transform .22s ease; display: flex; flex-direction: column; box-shadow: -8px 0 32px rgba(15,23,42,.12); }
+  .drawer.on { transform: none; }
+  .drawer-h { padding: 18px 22px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
+  .drawer-h h3 { margin: 0; font-size: 16px; }
+  .drawer-b { padding: 20px 22px; overflow: auto; flex: 1; }
+  .drawer-f { padding: 14px 22px; border-top: 1px solid var(--line); display: flex; gap: 10px; justify-content: flex-end; background: #fafbfc; }
+  .form { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; }
+  .form .full { grid-column: 1 / -1; }
+  .section-t { grid-column: 1 / -1; font-size: 12px; font-weight: 600; color: var(--ink-2); text-transform: uppercase; letter-spacing: .05em; margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .section-t:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+  label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 5px; }
+  label i { color: var(--bad); font-style: normal; }
+  input, select, textarea { width: 100%; border: 1px solid #d6dbe3; border-radius: 8px; padding: 8px 11px; background: #fff; outline: none; }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(15,118,110,.14); }
+  textarea { resize: vertical; min-height: 72px; }
+  .hint { font-size: 12px; color: var(--ink-3); margin-top: 4px; }
+  .err { background: var(--bad-soft); color: var(--bad); padding: 9px 12px; border-radius: 8px; margin-bottom: 14px; display: none; }
+  .err.on { display: block; }
+  /* Preview */
+  .pv-label { font-size: 12px; font-weight: 600; color: var(--ink-2); text-transform: uppercase; letter-spacing: .05em; margin: 18px 0 8px; }
+  .pv-label:first-child { margin-top: 0; }
+  .gname { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
+  .gavatar { width: 40px; height: 40px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-weight: 700; }
+  .members { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chat { background: #efeae2; border-radius: 10px; padding: 16px; }
+  .bubble { background: var(--wa); border-radius: 8px 0 8px 8px; padding: 9px 11px 7px; max-width: 92%; margin-left: auto; white-space: pre-wrap; box-shadow: 0 1px 1px rgba(0,0,0,.08); font-size: 13.5px; }
+  .bubble.in { background: #fff; border-radius: 0 8px 8px 8px; margin-left: 0; }
+  .bubble .who { font-size: 12px; font-weight: 600; color: var(--accent); margin-bottom: 2px; }
+  .bubble .t { display: block; text-align: right; font-size: 11px; color: #667781; margin-top: 2px; }
+  .chat .bubble + .bubble { margin-top: 6px; }
+  .mention { color: #027eb5; }
+  .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
+  .facts div span { display: block; font-size: 12px; color: var(--ink-3); }
+  .stagebar { display: flex; gap: 3px; margin: 6px 0 18px; }
+  .stagebar i { flex: 1; height: 5px; border-radius: 3px; background: #e2e8f0; }
+  .stagebar i.done { background: var(--accent); }
+  .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%) translateY(20px); background: #0b1220; color: #fff; padding: 10px 16px; border-radius: 9px; opacity: 0; transition: all .2s; z-index: 40; box-shadow: var(--shadow); max-width: 560px; }
+  .toast.on { opacity: 1; transform: translateX(-50%); }
+  .toast.bad { background: var(--bad); }
+  .search { max-width: 260px; }
+  .md { line-height: 1.6; max-width: 900px; }
+  .md h2 { font-size: 19px; margin: 22px 0 8px; } .md h2:first-child { margin-top: 0; }
+  .md h3 { font-size: 16px; margin: 20px 0 6px; color: var(--accent); } .md h4 { font-size: 14px; margin: 14px 0 4px; }
+  .md p { margin: 6px 0; } .md ul, .md ol { margin: 6px 0 10px 22px; } .md li { margin: 3px 0; }
+  .md code { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+  .kt { border-collapse: collapse; margin: 10px 0; width: 100%; font-size: 13px; } .kt th, .kt td { border: 1px solid #e5e7eb; padding: 6px 10px; text-align: left; vertical-align: top; } .kt th { background: #f8fafc; }
+  .faq { border: 1px solid #eef0f3; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+  .faq-q { font-weight: 600; display: flex; gap: 10px; align-items: center; }
+  .faq-n { background: var(--accent); color: #fff; border-radius: 99px; min-width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; }
+  .faq-a { margin: 6px 0 6px 32px; } .faq-k { margin-left: 32px; font-size: 12px; color: #64748b; }
+  .pill { background: #f1f5f9; border-radius: 99px; padding: 1px 8px; }
+  @media (max-width: 1100px) { .kpis { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 820px) { .app { grid-template-columns: 1fr; } aside { position: static; height: auto; } main { padding: 20px; } .form { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand"><div class="logo">VD</div><div><b>Visa Desk</b><small>Team console</small></div></div>
+    <nav id="nav">
+      <button data-v="overview" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Overview</button>
+      <button data-v="clients"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-3.9 3.1-7 7-7s7 3.1 7 7"/><path d="M19 8v6M16 11h6"/></svg>Clients</button>
+      <button data-v="cases"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z"/></svg>Case groups</button>
+      <button data-v="quick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="3"/><circle cx="16" cy="8" r="3"/><path d="M2 20c0-3.3 2.7-6 6-6 1.3 0 2.5.4 3.5 1.1M13 20c0-3.3 1.3-6 3-6s3 2.7 3 6"/><path d="M20 3v4M18 5h4"/></svg>Quick group</button>
+      <button data-v="knowledge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2.5z"/><path d="M8 7h7M8 11h5"/></svg>Knowledge</button>
+      <button data-v="experts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 14.4 7.2 17l.9-5.4L4.2 7.7l5.4-.8z"/></svg>Visa experts</button>
+    </nav>
+    <div class="conn" id="conn"><span class="dot"></span>Checking WhatsApp…</div>
+  </aside>
+
+  <main>
+    <!-- Overview -->
+    <section data-view="overview">
+      <header class="top"><div><h1>Overview</h1><p class="sub">The desk assistant's live state across all case groups.</p></div>
+        <button class="btn primary" onclick="openClient()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>New client</button></header>
+      <div class="grid kpis" id="kpis"></div>
+      <div class="card"><div class="card-h"><h2>Recent case activity</h2><button class="btn ghost sm" onclick="go('cases')">View all</button></div><div id="recent"></div></div>
+    </section>
+
+    <!-- Clients -->
+    <section data-view="clients" hidden>
+      <header class="top"><div><h1>Clients</h1><p class="sub">Add a client, check the group preview, then create their WhatsApp case group in one click.</p></div>
+        <div style="display:flex;gap:10px"><input class="search" id="clientSearch" placeholder="Search clients…" oninput="renderClients()"><button class="btn primary" onclick="openClient()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>New client</button></div></header>
+      <div class="card" id="clientsCard"></div>
+    </section>
+
+    <!-- Cases -->
+    <section data-view="cases" hidden>
+      <header class="top"><div><h1>Case groups</h1><p class="sub">Every group the assistant works in, with the stage and what it has learned.</p></div></header>
+      <div class="card" id="casesCard"></div>
+    </section>
+
+    <!-- Quick group -->
+    <section data-view="quick" hidden>
+      <header class="top"><div><h1>Quick group</h1><p class="sub">Paste any numbers and the bot creates one WhatsApp group with all of them.</p></div></header>
+      <div class="grid" style="grid-template-columns: 1.3fr 1fr; align-items: start">
+        <div class="card"><div class="card-h"><h2>New group</h2></div>
+          <div style="padding:18px">
+            <div class="err" id="qgErr"></div>
+            <div style="margin-bottom:12px"><label>Group name <i>*</i></label><input id="qgName" maxlength="100" placeholder="e.g. Visa Desk @ France || Mehta family"><div class="hint">Names containing "Visa Desk" are groups the assistant answers in. Other names are created but the assistant stays out.</div></div>
+            <div style="margin-bottom:12px"><label>WhatsApp numbers <i>*</i></label><textarea id="qgNumbers" style="min-height:130px" placeholder="One per line, or separated by commas&#10;98200 11223&#10;+91 90000 00001&#10;+44 7700 900123" oninput="qgCount()"></textarea><div class="hint" id="qgCountHint">10 digits for India, or with + and the country code.</div></div>
+            <div style="margin-bottom:12px"><label>Make admin (optional)</label><input id="qgAdmins" placeholder="Numbers from the list above, e.g. the visa expert"></div>
+            <div style="margin-bottom:16px"><label>First message (optional)</label><textarea id="qgMessage" maxlength="2000" placeholder="e.g. Welcome! This group is for your France visa application."></textarea></div>
+            <div style="display:flex;gap:10px;align-items:center"><button class="btn primary" id="qgBtn" onclick="quickGroup()">Create group on WhatsApp</button><button class="btn" onclick="qgFillExperts()">Add visa experts</button></div>
+          </div></div>
+        <div class="card"><div class="card-h"><h2>Result</h2></div><div id="qgResult" style="padding:18px" class="hint">The group's members, anyone who couldn't be added, and an invite link for them appear here.</div></div>
+      </div>
+    </section>
+
+    <!-- Knowledge -->
+    <section data-view="knowledge" hidden>
+      <header class="top"><div><h1>Knowledge</h1><p class="sub">What the assistant was trained on: real case chats (anonymised), the questions customers ask most, and the rules it follows.</p></div></header>
+      <div style="display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap" id="kTabs">
+        <button class="btn primary sm" data-k="faqs">Customer FAQs</button>
+        <button class="btn sm" data-k="references">Reference cases</button>
+        <button class="btn sm" data-k="playbook">Playbook</button>
+        <button class="btn sm" data-k="escalation">When it hands over</button>
+        <button class="btn sm" data-k="style">Tone &amp; style</button>
+      </div>
+      <div class="card"><div id="kBody" class="md" style="padding:22px 26px">Loading…</div></div>
+    </section>
+
+    <!-- Experts -->
+    <section data-view="experts" hidden>
+      <header class="top"><div><h1>Visa experts</h1><p class="sub">Experts are added to new groups as admins and receive escalations by WhatsApp.</p></div></header>
+      <div class="grid" style="grid-template-columns: 1.4fr 1fr; align-items: start">
+        <div class="card" id="expertsCard"></div>
+        <div class="card"><div class="card-h"><h2>Add an expert</h2></div>
+          <div style="padding:18px">
+            <div class="err" id="expErr"></div>
+            <div style="margin-bottom:12px"><label>Name <i>*</i></label><input id="expName" placeholder="e.g. Divya Menon"></div>
+            <div style="margin-bottom:12px"><label>WhatsApp number <i>*</i></label><input id="expPhone" placeholder="+91 98XXX XXXXX"><div class="hint">10 digits for India, or with + and the country code.</div></div>
+            <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin-bottom:16px"><input type="checkbox" id="expDefault" style="width:auto"> Use as the default expert for new groups</label>
+            <button class="btn primary" onclick="addExpert()">Add expert</button>
+          </div></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="scrim" id="scrim" onclick="closeAll()"></div>
+
+<!-- Client drawer -->
+<div class="drawer" id="clientDrawer">
+  <div class="drawer-h"><h3 id="clientTitle">New client</h3><button class="btn ghost" onclick="closeAll()">✕</button></div>
+  <div class="drawer-b">
+    <div class="err" id="clientErr"></div>
+    <div class="form" id="clientForm">
+      <div class="section-t">Client</div>
+      <div><label>Full name <i>*</i></label><input name="name" placeholder="e.g. Rahul Mehta"></div>
+      <div><label>WhatsApp number <i>*</i></label><input name="phone" placeholder="+91 98XXX XXXXX"></div>
+      <div class="full"><label>Travellers</label><input name="travellers" placeholder="e.g. Rahul Mehta (main), Priya Mehta (wife)"></div>
+      <div class="section-t">Trip</div>
+      <div><label>Destination country <i>*</i></label><input name="country" list="countries" placeholder="e.g. France"></div>
+      <div><label>Visa type</label><select name="visaType"><option value="">Select…</option><option>Tourist</option><option>Business</option><option>Student</option><option>Work</option><option>Family</option><option>Transit</option><option>Conference</option></select></div>
+      <div><label>Travel dates</label><input name="travelDates" placeholder="e.g. 23 Dec – 29 Dec"></div>
+      <div><label>Submission city</label><input name="submissionCity" placeholder="e.g. Mumbai"></div>
+      <div><label>Expenses borne by</label><input name="expensesBy" placeholder="Self / Sponsor (who) / Company"></div>
+      <div><label>Occupation (of whoever pays)</label><input name="occupation" placeholder="e.g. Salaried, self-employed"></div>
+      <div class="full"><label>Previous visas</label><input name="previousVisas" placeholder="e.g. Schengen 2023 (France), US B1/B2"></div>
+      <div class="section-t">Team</div>
+      <div><label>Visa expert</label><select name="expertId" id="expertSelect"></select></div>
+      <div><label>Travel agency</label><input name="agency" placeholder="Optional"></div>
+      <div class="full"><label>Notes for the assistant</label><textarea name="notes" placeholder="Anything the assistant should know, e.g. 'Prefers Hindi', 'Appointment must be before 15 Jan'"></textarea><div class="hint">Everything here goes into the case memory, so the assistant won't ask for it again.</div></div>
+    </div>
+  </div>
+  <div class="drawer-f"><button class="btn" onclick="closeAll()">Cancel</button><button class="btn" id="saveOnly" onclick="saveClient(false)">Save</button><button class="btn primary" onclick="saveClient(true)">Save &amp; preview group</button></div>
+</div>
+
+<!-- Preview drawer -->
+<div class="drawer" id="previewDrawer">
+  <div class="drawer-h"><h3>Create WhatsApp group</h3><button class="btn ghost" onclick="closeAll()">✕</button></div>
+  <div class="drawer-b" id="previewBody"></div>
+  <div class="drawer-f"><button class="btn" onclick="closeAll()">Cancel</button><button class="btn primary" id="createBtn" onclick="createGroup()">Create group on WhatsApp</button></div>
+</div>
+
+<!-- Case drawer -->
+<div class="drawer" id="caseDrawer">
+  <div class="drawer-h"><h3 id="caseTitle">Case</h3><button class="btn ghost" onclick="closeAll()">✕</button></div>
+  <div class="drawer-b" id="caseBody"></div>
+  <div class="drawer-f" style="flex-direction:column;align-items:stretch">
+    <div style="display:flex;gap:8px"><input id="caseMsg" placeholder="Post a message in this group as the assistant…" onkeydown="if(event.key==='Enter')sendCaseMsg()"><button class="btn primary" onclick="sendCaseMsg()">Send</button></div>
+  </div>
+</div>
+
+<datalist id="countries"><option>France</option><option>Germany</option><option>Italy</option><option>Spain</option><option>Netherlands</option><option>Switzerland</option><option>Austria</option><option>Greece</option><option>Portugal</option><option>Singapore</option><option>Japan</option><option>United Kingdom</option><option>USA</option><option>Canada</option><option>Australia</option><option>UAE</option><option>Vietnam</option><option>Thailand</option></datalist>
+<div class="toast" id="toast"></div>
+
+<script>
+const STAGES = ["new","intro","confirm_details","questionnaire","checklist","appointment","draft_review","corrections","final","doc_check","submitted","decision"];
+const STAGE_LABEL = { new: "New", intro: "Welcome sent", confirm_details: "Collecting details", questionnaire: "Questionnaire", checklist: "Checklist & documents", appointment: "Appointment", draft_review: "Draft review", corrections: "Corrections", final: "Final & bookings", doc_check: "Document check", submitted: "Submitted", decision: "Decision" };
+let state = { clients: [], experts: [], cases: [], status: {}, previewId: null, caseId: null };
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const ago = (ts) => { if (!ts) return "—"; const m = Math.round((Date.now() - ts) / 60000); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+const maskPhone = (p) => { const d = String(p || "").replace(/\D/g, ""); if (d.length < 10) return p; const cc = d.slice(0, d.length - 10); return `${cc ? `+${cc} ` : ""}${d.slice(-10, -5)} ${d.slice(-5)}`; };
+const stageIdx = (s) => Math.max(0, STAGES.indexOf(s));
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { "content-type": "application/json" }, ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
+  return data;
+}
+function toast(msg, bad) { const t = $("#toast"); t.textContent = msg; t.className = `toast on${bad ? " bad" : ""}`; clearTimeout(t._h); t._h = setTimeout(() => (t.className = "toast"), 3800); }
+
+// ---- Knowledge tab: a small markdown renderer (headings, lists, bold, code, tables, paragraphs) ----
+function md(src) {
+  const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>").replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:]|$)/g, "$1<i>$2</i>");
+  const out = [];
+  let list = null, table = null;
+  const close = () => { if (list) { out.push(`</${list}>`); list = null; } if (table) { out.push("</table>"); table = null; } };
+  for (const raw of String(src).split(/\r?\n/)) {
+    const line = raw.trimEnd();
+    let m;
+    if (/^\s*\|.*\|\s*$/.test(line)) {
+      if (/^\s*\|[\s:|-]+\|\s*$/.test(line)) continue;
+      const cells = line.trim().slice(1, -1).split("|").map((c) => inline(c.trim()));
+      if (!table) { close(); table = true; out.push(`<table class="kt"><tr>${cells.map((c) => `<th>${c}</th>`).join("")}</tr>`); }
+      else out.push(`<tr>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`);
+      continue;
+    }
+    if ((m = line.match(/^(#{1,4})\s+(.*)/))) { close(); const n = Math.min(4, m[1].length + 1); out.push(`<h${n}>${inline(m[2])}</h${n}>`); continue; }
+    if ((m = line.match(/^\s*[-*]\s+(.*)/))) { if (list !== "ul") { close(); list = "ul"; out.push("<ul>"); } out.push(`<li>${inline(m[1])}</li>`); continue; }
+    if ((m = line.match(/^\s*\d+[.)]\s+(.*)/))) { if (list !== "ol") { close(); list = "ol"; out.push("<ol>"); } out.push(`<li>${inline(m[1])}</li>`); continue; }
+    if (!line.trim()) { close(); continue; }
+    close(); out.push(`<p>${inline(line)}</p>`);
+  }
+  close();
+  return out.join("");
+}
+let KB = null;
+async function showKnowledge(k = "faqs") {
+  document.querySelectorAll("#kTabs button").forEach((b) => b.classList.toggle("primary", b.dataset.k === k));
+  try { KB ||= await api("/api/knowledge"); } catch (e) { $("#kBody").textContent = e.message; return; }
+  if (k === "faqs") {
+    const nice = (id) => id.replace(/[-_]/g, " ").replace(/^./, (c) => c.toUpperCase());
+    $("#kBody").innerHTML = `<p class="hint" style="margin-bottom:14px">${KB.faqs.length} questions customers asked again and again in the real chats. When a message matches one of these, the assistant answers from here, word for word, instead of making something up.</p>`
+      + KB.faqs.map((f, i) => `<div class="faq"><div class="faq-q"><span class="faq-n">${i + 1}</span>${esc(nice(f.id))}</div><div class="faq-a">${esc(f.answer)}</div><div class="faq-k">Triggered by: ${f.keywords.map((g) => `<span class="pill">${esc(g)}</span>`).join(" + ")}</div></div>`).join("");
+  } else $("#kBody").innerHTML = md(KB[k] || "Nothing here yet.");
+}
+document.querySelectorAll("#kTabs button").forEach((b) => (b.onclick = () => showKnowledge(b.dataset.k)));
+
+const qgList =(s) => String(s || "").split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean);
+function qgCount() {
+  const n = qgList($("#qgNumbers").value);
+  const bad = n.filter((x) => { const d = x.replace(/\D/g, ""); return d.length < 10 || d.length > 15; });
+  $("#qgCountHint").textContent = n.length ? `${n.length} number(s)${bad.length ? ` · check: ${bad.join(", ")}` : ""}` : "10 digits for India, or with + and the country code.";
+}
+function qgFillExperts() {
+  const have = qgList($("#qgNumbers").value);
+  const add = (state.experts || []).map((e) => e.phone).filter((p) => !have.includes(p));
+  $("#qgNumbers").value = [...have, ...add].join("\n");
+  $("#qgAdmins").value = [...new Set([...qgList($("#qgAdmins").value), ...(state.experts || []).map((e) => e.phone)])].join(", ");
+  qgCount();
+}
+async function quickGroup() {
+  const btn = $("#qgBtn");
+  $("#qgErr").textContent = "";
+  btn.disabled = true; btn.textContent = "Creating…";
+  try {
+    const r = await api("/api/quick-group", { method: "POST", body: { subject: $("#qgName").value, numbers: $("#qgNumbers").value, admins: $("#qgAdmins").value, message: $("#qgMessage").value } });
+    const row = (label, list, cls = "") => (list.length ? `<div style="margin-bottom:12px"><b class="${cls}">${label} (${list.length})</b><div>${list.map((p) => esc(maskPhone(p))).join("<br>")}</div></div>` : "");
+    $("#qgResult").className = "";
+    $("#qgResult").innerHTML = `<div style="margin-bottom:14px"><b>✅ ${esc(r.subject)}</b><div class="hint">Group created on WhatsApp.</div></div>`
+      + row("Added", r.added) + row("Admins", r.admins)
+      + (r.blocked.length ? row("Couldn't be added (privacy settings)", r.blocked) + `<div style="margin-bottom:12px"><div class="hint">Send them this invite link:</div><input readonly value="${esc(r.invite)}" onclick="this.select()"><button class="btn sm" style="margin-top:6px" onclick="navigator.clipboard.writeText('${esc(r.invite)}');toast('Invite link copied')">Copy link</button></div>` : "")
+      + row("Not on WhatsApp", r.notOnWhatsApp) + row("Invalid numbers skipped", r.invalid);
+    toast(`Group "${r.subject}" created with ${r.added.length} member(s)`);
+    load();
+  } catch (e) { $("#qgErr").textContent = e.message; toast(e.message, true); }
+  btn.disabled = !state.status?.connected; btn.textContent = "Create group on WhatsApp";
+}
+
+function go(v) {
+  document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+  document.querySelectorAll("main section").forEach((s) => (s.hidden = s.dataset.view !== v));
+  location.hash = v;
+  if (v === "knowledge") showKnowledge(document.querySelector("#kTabs button.primary")?.dataset.k || "faqs");
+}
+document.querySelectorAll("#nav button").forEach((b) => (b.onclick = () => go(b.dataset.v)));
+
+async function load() {
+  try {
+    const [status, clients, experts, cases] = await Promise.all([api("/api/status"), api("/api/clients"), api("/api/experts"), api("/api/cases")]);
+    Object.assign(state, { status, clients, experts, cases });
+    render();
+  } catch (e) { $("#conn").innerHTML = `<span class="dot bad"></span>Console offline<small>${esc(e.message)}</small>`; }
+}
+
+function render() {
+  const s = state.status;
+  $("#conn").innerHTML = s.connected
+    ? `<span class="dot ok"></span>WhatsApp connected<small>${esc(s.number || "")} · ${esc(s.brain || "")}</small>`
+    : `<span class="dot bad"></span>WhatsApp not connected<small>Start the bot, then refresh</small>`;
+  const open = state.cases.filter((c) => c.openEscalation).length;
+  $("#kpis").innerHTML = [
+    ["Active groups", s.activeGroups ?? 0, "where the assistant works"],
+    ["Live cases", s.cases ?? 0, "with case memory"],
+    ["Waiting on expert", open, open ? "open escalations" : "nothing open"],
+    ["Clients", s.clients ?? 0, `${state.clients.filter((c) => !c.groupId).length} without a group`],
+    ["Visa experts", s.experts ?? 0, "receive alerts"],
+  ].map(([k, v, h]) => `<div class="card kpi"><span>${k}</span><b>${v}</b><small>${h}</small></div>`).join("");
+  $("#recent").innerHTML = casesTable(state.cases.slice(0, 5), true);
+  renderClients();
+  $("#casesCard").innerHTML = casesTable(state.cases);
+  renderExperts();
+}
+
+function stagePill(stage) {
+  const i = stageIdx(stage);
+  const cls = i >= 10 ? "ok" : i >= 5 ? "acc" : "";
+  return `<span class="pill ${cls}">${esc(STAGE_LABEL[stage] || stage || "New")}</span>`;
+}
+
+function casesTable(list, compact) {
+  if (!list.length) return `<div class="empty"><b>No case groups yet</b>Create a group from the Clients page, or add the assistant to a group named "the desk …".</div>`;
+  return `<table><thead><tr><th>Group</th><th>Destination</th><th>Stage</th><th>Status</th>${compact ? "" : "<th>Assistant</th>"}<th>Last activity</th></tr></thead><tbody>${list.map((c) => `
+    <tr class="click" onclick="openCase('${encodeURIComponent(c.groupId)}')">
+      <td><b>${esc(c.subject || c.caseId || "Case group")}</b><div class="faint">${esc(c.caseId || "")}</div></td>
+      <td>${esc([c.country, c.visaType].filter(Boolean).join(" · ") || "—")}<div class="faint">${esc(c.travelDates || "")}</div></td>
+      <td>${stagePill(c.stage)}</td>
+      <td>${c.openEscalation ? `<span class="pill warn">Needs expert</span>` : `<span class="pill ok">On track</span>`}</td>
+      ${compact ? "" : `<td class="faint">${c.stats ? `${c.stats.replies} replies · ${c.stats.reactions} reactions · ${c.stats.escalations} handovers` : ""}</td>`}
+      <td class="muted">${ago(c.lastAt)}<div class="faint" style="max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.lastText || "")}</div></td>
+    </tr>`).join("")}</tbody></table>`;
+}
+
+function renderClients() {
+  const q = ($("#clientSearch")?.value || "").toLowerCase();
+  const list = state.clients.filter((c) => !q || [c.name, c.phone, c.country, c.agency].join(" ").toLowerCase().includes(q));
+  const ex = Object.fromEntries(state.experts.map((e) => [e.id, e.name]));
+  const def = state.experts.find((e) => e.isDefault)?.name;
+  $("#clientsCard").innerHTML = !list.length
+    ? `<div class="empty"><b>${q ? "No matching clients" : "No clients yet"}</b>${q ? "" : "Add your first client to create their case group."}<div style="margin-top:14px">${q ? "" : `<button class="btn primary" onclick="openClient()">New client</button>`}</div></div>`
+    : `<table><thead><tr><th>Client</th><th>Trip</th><th>Expert</th><th>Group</th><th></th></tr></thead><tbody>${list.map((c) => `
+      <tr>
+        <td><b>${esc(c.name)}</b><div class="faint">${esc(maskPhone(c.phone))}${c.agency ? ` · ${esc(c.agency)}` : ""}</div></td>
+        <td>${esc([c.country, c.visaType].filter(Boolean).join(" · "))}<div class="faint">${esc(c.travelDates || "Dates not set")}</div></td>
+        <td class="muted">${esc(ex[c.expertId] || def || "—")}</td>
+        <td>${c.groupId ? `<span class="pill ok">${esc(c.status === "invite sent" ? "Invite sent" : "Group created")}</span><div class="faint">${esc(c.caseId || "")}</div>` : `<span class="pill">No group yet</span>`}</td>
+        <td><div class="row-actions">
+          ${c.groupId ? `<button class="btn sm" onclick="openCase('${encodeURIComponent(c.groupId)}')">Open case</button>` : `<button class="btn sm primary" onclick="preview('${c.id}')">Create group</button>`}
+          <button class="btn ghost sm" onclick="openClient('${c.id}')">Edit</button>
+          ${c.groupId ? "" : `<button class="btn ghost sm danger" onclick="delClient('${c.id}')">Delete</button>`}
+        </div></td>
+      </tr>`).join("")}</tbody></table>`;
+}
+
+function renderExperts() {
+  $("#expertsCard").innerHTML = `<div class="card-h"><h2>Team</h2></div>` + (!state.experts.length
+    ? `<div class="empty"><b>No experts yet</b>Add one so new groups get an expert and escalations reach someone.</div>`
+    : `<table><tbody>${state.experts.map((e) => `<tr>
+        <td><b>${esc(e.name)}</b> ${e.isDefault ? `<span class="pill acc">Default</span>` : ""}<div class="faint">${esc(maskPhone(e.phone))}</div></td>
+        <td><div class="row-actions">${e.isDefault ? "" : `<button class="btn ghost sm" onclick="defExpert('${e.id}')">Make default</button>`}<button class="btn ghost sm danger" onclick="delExpert('${e.id}')">Remove</button></div></td></tr>`).join("")}</tbody></table>`);
+  $("#expertSelect").innerHTML = state.experts.length
+    ? state.experts.map((e) => `<option value="${e.id}" ${e.isDefault ? "selected" : ""}>${esc(e.name)}${e.isDefault ? " (default)" : ""}</option>`).join("")
+    : `<option value="">No experts added</option>`;
+}
+
+/* Clients */
+function openClient(id) {
+  closeAll();
+  const c = state.clients.find((x) => x.id === id) || {};
+  $("#clientTitle").textContent = id ? `Edit ${c.name}` : "New client";
+  $("#clientForm").dataset.id = id || "";
+  renderExperts();
+  $("#clientForm").querySelectorAll("[name]").forEach((el) => (el.value = c[el.name] ?? (el.name === "expertId" ? el.value : "")));
+  $("#clientErr").className = "err";
+  $("#saveOnly").textContent = c.groupId ? "Save & update case" : "Save";
+  $("#clientDrawer").classList.add("on"); $("#scrim").classList.add("on");
+  setTimeout(() => $("#clientForm [name=name]").focus(), 200);
+}
+async function saveClient(andPreview) {
+  const body = { id: $("#clientForm").dataset.id || undefined };
+  $("#clientForm").querySelectorAll("[name]").forEach((el) => (body[el.name] = el.value));
+  try {
+    const c = await api("/api/clients", { method: "POST", body });
+    toast(body.id ? (c.groupId ? "Saved. The case memory is updated." : "Client updated.") : "Client added.");
+    await load();
+    if (andPreview && !c.groupId) preview(c.id); else closeAll();
+  } catch (e) { const el = $("#clientErr"); el.textContent = e.message; el.className = "err on"; }
+}
+async function delClient(id) { if (!confirm("Delete this client? Their group (if any) is not affected.")) return; await api(`/api/clients/${id}`, { method: "DELETE" }); toast("Client deleted."); load(); }
+
+async function preview(id) {
+  closeAll();
+  try {
+    const p = await api(`/api/clients/${id}/preview`);
+    state.previewId = id;
+    let welcome = esc(p.welcome);
+    for (const n of p.mentionNames || []) welcome = welcome.split(`@${esc(n)}`).join(`<span class="mention">@${esc(n)}</span>`);
+    $("#previewBody").innerHTML = `
+      ${state.status.connected ? "" : `<div class="err on">WhatsApp is not connected. Start the bot to create the group.</div>`}
+      ${p.hasExpert ? "" : `<div class="err on">No visa expert is set. Add one under Visa experts so they're added as admin and receive escalations.</div>`}
+      <div class="pv-label">Group name</div>
+      <div class="gname"><div class="gavatar">VD</div><div><b>${esc(p.subject)}</b><div class="faint">The case number is assigned when the group is created</div></div></div>
+      <div class="pv-label">Members</div>
+      <div class="members">${p.members.map((m) => `<span class="pill">${esc(m)}</span>`).join("")}</div>
+      <div class="pv-label">First message (posted and pinned)</div>
+      <div class="chat"><div class="bubble"><div class="who">Visa Desk</div>${welcome}<span class="t">now ✓✓</span></div></div>
+      <p class="faint" style="margin-top:14px">If the client's privacy settings block being added, you'll get an invite link to send them, and the welcome is posted when they join.</p>`;
+    $("#createBtn").disabled = !state.status.connected;
+    $("#createBtn").textContent = "Create group on WhatsApp";
+    $("#previewDrawer").classList.add("on"); $("#scrim").classList.add("on");
+  } catch (e) { toast(e.message, true); }
+}
+async function createGroup() {
+  const btn = $("#createBtn"); btn.disabled = true; btn.textContent = "Creating…";
+  try {
+    const r = await api(`/api/clients/${state.previewId}/group`, { method: "POST" });
+    closeAll(); await load();
+    if (r.added) toast(`Group created: ${r.subject}`);
+    else { toast("Group created. The client must join by invite link."); prompt("Send this invite link to the client:", r.invite); }
+    go("clients");
+  } catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = "Create group on WhatsApp"; }
+}
+
+/* Experts */
+async function addExpert() {
+  try {
+    await api("/api/experts", { method: "POST", body: { name: $("#expName").value, phone: $("#expPhone").value, isDefault: $("#expDefault").checked } });
+    $("#expName").value = $("#expPhone").value = ""; $("#expDefault").checked = false; $("#expErr").className = "err";
+    toast("Expert added."); load();
+  } catch (e) { const el = $("#expErr"); el.textContent = e.message; el.className = "err on"; }
+}
+async function defExpert(id) { await api(`/api/experts/${id}/default`, { method: "POST" }); load(); }
+async function delExpert(id) { if (!confirm("Remove this expert?")) return; await api(`/api/experts/${id}`, { method: "DELETE" }); load(); }
+
+/* Cases */
+async function openCase(gid) {
+  closeAll();
+  try {
+    const c = await api(`/api/cases/${gid}`);
+    state.caseId = gid;
+    $("#caseTitle").textContent = c.subject || c.caseId || "Case group";
+    const i = stageIdx(c.stage);
+    const fact = (k, v, field) => `<div><span>${k}</span><input data-f="${field}" value="${esc(v || "")}" placeholder="Not known yet"></div>`;
+    $("#caseBody").innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center"><div>${stagePill(c.stage)} ${c.openEscalation ? `<span class="pill warn">Needs expert: ${esc(c.openEscalation)}</span>` : ""}</div><span class="faint">${esc(c.caseId || "")}</span></div>
+      <div class="stagebar">${STAGES.map((s, k) => `<i class="${k <= i ? "done" : ""}" title="${esc(STAGE_LABEL[s])}"></i>`).join("")}</div>
+      <div class="pv-label">What the assistant knows <span style="text-transform:none;font-weight:400">· edit and save to teach it</span></div>
+      <div class="facts" id="facts">
+        ${fact("Destination", c.country, "country")}${fact("Visa type", c.visaType, "visa_type")}
+        ${fact("Travel dates", c.travelDates, "travel_dates")}${fact("Submission city", c.submissionCity, "submission_city")}
+        ${fact("Travellers", c.travellers, "travellers")}${fact("Expenses borne by", c.expensesBy, "expenses_by")}
+        ${fact("Occupation", c.occupation, "occupation")}${fact("Previous visas", c.previousVisas, "previous_visas")}
+        ${fact("Appointment", c.appointment, "appointment")}
+        <div><span>Stage</span><select data-f="stage">${STAGES.map((s) => `<option value="${s}" ${s === c.stage ? "selected" : ""}>${esc(STAGE_LABEL[s])}</option>`).join("")}</select></div>
+        <div style="grid-column:1/-1"><span>Add a note for the assistant</span><input data-f="note" placeholder="e.g. Customer prefers calls after 6 PM"></div>
+      </div>
+      <div style="margin-top:12px"><button class="btn sm" onclick="saveFacts()">Save to case memory</button></div>
+      ${c.notes?.length ? `<div class="pv-label">Notes</div><ul style="margin:0;padding-left:18px">${c.notes.slice(-6).map((n) => `<li class="muted">${esc(n)}</li>`).join("")}</ul>` : ""}
+      <div class="pv-label">Conversation</div>
+      <div class="chat" style="max-height:420px;overflow:auto" id="caseChat">${c.messages.length ? c.messages.map((m) => `<div class="bubble ${m.role === "bot" ? "" : "in"}"><div class="who">${esc(m.senderName)}${m.role !== "bot" ? ` · ${esc(m.role)}` : ""}</div>${esc(m.text || (m.attachments?.length ? "📎 file" : ""))}<span class="t">${new Date(m.ts).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span></div>`).join("") : `<div class="faint">No messages yet.</div>`}</div>`;
+    $("#caseDrawer").classList.add("on"); $("#scrim").classList.add("on");
+    const chat = $("#caseChat"); chat.scrollTop = chat.scrollHeight;
+  } catch (e) { toast(e.message, true); }
+}
+async function saveFacts() {
+  const body = {}; document.querySelectorAll("#facts [data-f]").forEach((el) => { if (el.value.trim()) body[el.dataset.f] = el.value.trim(); });
+  try { await api(`/api/cases/${state.caseId}/facts`, { method: "POST", body }); toast("Case memory updated."); load(); openCase(state.caseId); } catch (e) { toast(e.message, true); }
+}
+async function sendCaseMsg() {
+  const el = $("#caseMsg"); const text = el.value.trim(); if (!text) return;
+  try { await api(`/api/cases/${state.caseId}/message`, { method: "POST", body: { text } }); el.value = ""; toast("Message posted in the group."); openCase(state.caseId); } catch (e) { toast(e.message, true); }
+}
+
+function closeAll() { document.querySelectorAll(".drawer").forEach((d) => d.classList.remove("on")); $("#scrim").classList.remove("on"); }
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAll(); });
+
+const fromHash = () => go(["overview", "clients", "cases", "quick", "knowledge", "experts"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview");
+window.addEventListener("hashchange", fromHash);
+fromHash();
+load();
+setInterval(() => { if (!document.querySelector(".drawer.on")) load(); }, 15000);
+</script>
+</body>
+</html>

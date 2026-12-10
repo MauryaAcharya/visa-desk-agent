@@ -4,14 +4,18 @@
 const RULES = [
   // "password: abc123", "Password to open bank statement: 0+91...", "284348 - Password - ..."
   { re: /(pass(?:word|code)?|pwd|otp|pin)\b[^\n]{0,30}?[:\-–]\s*[^\n]+/gi, to: "$1: [REDACTED]" },
-  { re: /\b\S{4,}\s*[-–]\s*password\b/gi, to: "[REDACTED] - password" },
+  // "password is Pass@1234", "otp = 482913", "pin hai 4821"
+  { re: /\b(pass(?:word|code)?|pwd|otp|pin)\s+(?:is|=|hai|was)\s+\S+/gi, to: "$1: [REDACTED]" },
+  // Bounded so a long unbroken string can't make this pattern backtrack for seconds.
+  { re: /(?<!\S)\S{4,40}\s*[-–]\s*password\b/gi, to: "[REDACTED] - password" },
   // Indian / international phone numbers
   { re: /(?:\+|\b0{0,2})9[1]\s?[6-9]\d{4}\s?\d{5}\b/g, to: "[PHONE]" },
   { re: /\+\d{1,3}[\s-]?\d{3,5}[\s-]?\d{3,5}[\s-]?\d{0,5}/g, to: "[PHONE]" },
   { re: /\b[6-9]\d{9}\b/g, to: "[PHONE]" },
   { re: /\b[6-9]\d{4}\s\d{5}\b/g, to: "[PHONE]" },
   // Email addresses
-  { re: /[\w.+-]+@[\w-]+\.[\w.-]+/g, to: "[EMAIL]" },
+  // Bounded and anchored to a word start: an unbounded version took ~0.5 s on long pasted text.
+  { re: /(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}\.[\w.-]{2,63}/g, to: "[EMAIL]" },
   // Aadhaar (12 digits, optionally grouped 4-4-4)
   { re: /\b\d{4}\s?\d{4}\s?\d{4}\b/g, to: "[AADHAAR]" },
   // PAN

@@ -20,9 +20,10 @@ export function makeProvider(name, cfg, kb) {
 }
 
 export class ChainProvider {
-  constructor(providers, log = () => {}) {
+  constructor(providers, log = () => {}, { deadlineMs = 45000 } = {}) {
     this.providers = providers;
     this.log = log;
+    this.deadlineMs = deadlineMs; // hard cap per provider, even if its own timeout fails
     this.name = providers.map((p) => p.name).join(" -> ");
     this.exhaustedUntil = new Map(); // provider name -> time its daily quota resets
   }
@@ -31,7 +32,12 @@ export class ChainProvider {
     for (const p of this.providers) {
       if ((this.exhaustedUntil.get(p.name) || 0) > Date.now()) continue;
       try {
-        const out = await p.complete(req);
+        let timer;
+        const stall = new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`no answer in ${Math.round(this.deadlineMs / 1000)}s`)), this.deadlineMs);
+          timer.unref?.();
+        });
+        const out = await Promise.race([p.complete(req), stall]).finally(() => clearTimeout(timer));
         return { text: out, provider: p.name };
       } catch (err) {
         lastErr = err;
@@ -62,7 +68,7 @@ export function makeLlm(cfg, kb, log) {
     }
   }
   if (!providers.length) providers.push(new MockProvider({ kb }));
-  return new ChainProvider(providers, log);
+  return new ChainProvider(providers, log, { deadlineMs: (cfg.timeoutMs || 40000) + 5000 });
 }
 
 // Models sometimes wrap JSON in fences or add prose. Pull out the first JSON object.

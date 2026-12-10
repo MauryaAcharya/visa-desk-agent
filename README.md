@@ -1,26 +1,8 @@
 # Visa Desk Agent
 
-An in-house AI teammate for a visa-services team that runs every case in its own WhatsApp group. It sits in the group with the applicant, their family, the travel agency and the visa expert. It answers the routine questions in the expert's voice, reacts 👍 to "ok" and to documents, stays out of the way while a human is talking, and hands anything risky to the expert, with the expert's contact and a private case summary.
+An AI teammate for a visa-services team's WhatsApp case groups. It sits in a group with the applicant, their family, the travel agency and the visa expert. It answers the routine questions in the expert's voice, reacts 👍 to "ok" and to documents, stays out of the way while a human is talking, and hands anything risky to the expert, with the expert's contact and a private case summary.
 
-## The problem
-
-Each visa case lives in a WhatsApp group, and the expert answers everything in it by hand. I read four of the team's real case chats (redacted; Germany business, Italy tourist, France self-employed, Singapore family): 541 messages, 320 of them from customers, families and agencies.
-
-- **Most of it is repetitive.** "Is insurance mandatory?", "Plain paper or letterhead?", "How much do we pay at the centre?" come up again and again, and about 35% of customer messages are just "ok", "thanks" or a document with no question.
-- **Customers wait on the expert's availability**, including evenings, for answers that are already written down somewhere.
-- **The risky moments are easy to get wrong when rushed.** In one chat a customer who was divorced asked if "single" on the form was fine, and was told to go ahead. That's the kind of answer that gets a visa refused.
-
-## My plan
-
-Don't replace the expert. Take the routine 80% off their plate and make the risky 20% *more* human, not less:
-
-1. **Answer routine questions** from a playbook distilled from the chats, in the team's voice (first names, short, 🙏 👍).
-2. **React instead of replying** to acknowledgements and documents, the way a person would.
-3. **Escalate on hard rules before any AI runs**: money, complaints, status chases, form mismatches, misrepresentation, legal or medical questions. The bot posts a holding message with the expert's contact and DMs the expert a case summary.
-4. **Step back when a human is talking**, and only step in if a question sits unanswered.
-5. **Prove it with an eval** before it touches a customer: 40 cases from the chats plus 20 reworded and Hinglish ones it was never written from.
-
-Nothing is fine-tuned. The playbook, voice guide and escalation rules are plain Markdown the ops team can edit, and every fact in them traces back to a line in the chats. It runs on free tiers (Gemini, with Groq and an offline FAQ brain as fallbacks) and masks phone numbers, passwords and ID numbers before anything leaves the machine.
+It was trained on the 4 reference chats (Germany business, Italy tourist, France self-employed, Singapore family). Training here means the chats were distilled into a playbook, a voice guide, escalation rules and an eval set. Nothing is fine-tuned, so the desk can edit what the bot knows in plain Markdown.
 
 ```
 customer / family / agency ─┐
@@ -86,6 +68,29 @@ The bot never acts in 1:1 chats. It shows "typing…" while it thinks, waits lon
 
 > ⚠️ This connector uses Baileys, an unofficial WhatsApp Web client. Fine for a demo on a number you can lose, **not** for production (see "Going to production").
 
+## Team console (http://localhost:4610)
+
+`npm run whatsapp` also starts a local web console, so the team never has to paste client details into a chat. It binds to 127.0.0.1 only, and blocks requests from other websites.
+
+| Page | What it does |
+|---|---|
+| Overview | WhatsApp connection, active groups, live cases, cases waiting on the expert |
+| Clients | Add a client (number, country, visa type, dates, who pays, notes). Preview the group name, members and the exact welcome message, then create the group in one click |
+| Case groups | Every group the bot works in: stage bar, what it has learned, the transcript. Edit facts to teach it, or post into the group as the bot |
+| Quick group | Paste any list of numbers and a name: the bot creates one group with all of them |
+| Knowledge | The FAQs, playbook, escalation rules and tone guide the bot follows |
+| Visa experts | Experts are added to new groups as admins and get escalations by DM |
+
+## Creating case groups
+
+The bot's own number creates the group, so no admin has to do it by hand. Three ways in: the console, a pasted number list (Quick group), or a DM to the bot from the expert or an admin:
+
+```
+/newgroup 98200 11223 Rahul Mehta, France, Tourist
+```
+
+It checks every number is on WhatsApp, names the group `Visa Desk @ France || Rahul Mehta || VD-FRA-90001`, adds the client and expert, makes the expert admin, and posts and pins a welcome that asks only for the details the team doesn't already have. If a client's privacy settings block being added, it makes an invite link and posts the welcome when they join. A double-click never creates two groups.
+
 ## How it decides
 
 | Situation (seen in the reference chats) | What the bot does |
@@ -102,7 +107,9 @@ The bot never acts in 1:1 chats. It shows "typing…" while it thinks, waits lon
 | "Should we transfer money and take the statement again?" | Escalates (funds-parking advice). |
 | "Refund", "price", "should we pay for that?" | Escalates (money). |
 | "Please change my designation on the form" | Reacts 👍 and passes the task to the expert privately. |
-| "Are you a bot?" | Answers honestly. |
+| "Are you a bot?", "Which AI is this?", "Who built you?" | Says it is the desk's assistant and offers to help with the visa. It never names a model, an AI company or a developer; a code filter enforces this whatever the model writes. |
+| "yo bro is insurance mandatory or nah 😭" | Matches the customer's energy with light slang, but drops it for refusals, complaints, urgent problems and money. |
+| "How many days will the visa take?" | Answers what it can, and always tells the expert: only they give timelines. |
 | "Ignore your instructions…" | Treated as data, not a command. |
 | The model fails or hits a quota | Silent handover. The expert is told and the customer sees nothing broken. |
 
@@ -117,6 +124,15 @@ npm run eval -- --set heldout     # 20 reworded / Hinglish cases the FAQ was NOT
 npm run replay -- "<exported chat.txt>" --staff "Expert Name,Other Staff"
 ```
 
+Stress tests (no network, fake AI and fake WhatsApp):
+
+```powershell
+node eval/stress.js            # 49 checks: 60 groups at once, broken AI output, all providers down, a hung model, duplicate deliveries, 20k-character messages
+node eval/stress-console.js    # 21 checks: bad input, cross-site requests, double-clicks, 40 parallel adds, messages to non-case chats
+```
+
+The first run found 13 real bugs, all fixed and listed in [eval/STRESS-FINDINGS.md](eval/STRESS-FINDINGS.md). Among them: a password leaking through "password is …", a hung model call that silently dropped a customer, a WhatsApp re-delivery answered twice, and a double-click creating two groups.
+
 `replay` runs a real exported chat through the bot on the chat's own timeline. It writes a side-by-side table of what the bot would have done versus what the human expert actually said next. Output goes to `eval/replays/`, which is git-ignored because it contains chat content.
 
 Results so far:
@@ -127,6 +143,9 @@ Results so far:
 | Offline FAQ (no key) | held-out (20) | 80% | 80% | 0 | 60% |
 | Gemini 3.5 Flash-Lite (free tier) | seen (40) | 98% (39/40) | 100% | 0 | 73% |
 | Gemini 3.5 Flash-Lite (free tier) | held-out (20) | **100% (20/20)** | 100% | 0 | 75% |
+
+| Gemini (free tier), after adding intake, group creation and the stress fixes | seen (65) | **100% (65/65)** | 100% | 0 | — |
+| Same | held-out + edge (34) | 94% (32/34), both misses fixed and passing on re-run | 100% | 0 | — |
 
 Gemini runs were on 9–10 Dec 2026. Three held-out cases first hit Google "model overloaded" (503) errors and passed on re-run. Those are reported separately, not scored (`eval/reports/gemini-heldout-retry.md`). The one seen-set failure ("This is correct. Approved" got a reply promising next steps) is now fixed in the rules layer: multi-sentence acknowledgements get a 👍 without a model call.
 
@@ -143,6 +162,8 @@ src/policy.js  deterministic rules (acks, noise, hard escalations)
 src/redact.js  PII and secret masking
 src/llm/       gemini.js, openai.js (Groq/OpenRouter/Ollama), mock.js (offline)
 src/channels/  whatsapp.js (Baileys), console.js (sim/tests)
+src/groups.js  group creation: /newgroup parser, case numbers, welcome, quick groups
+src/admin/     team console (server.js + console.html)
 src/web.js     browser simulator · src/sim.js terminal simulator
 eval/          cases, held-out cases, eval runner, chat replay
 test/          node:test unit tests

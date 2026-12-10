@@ -59,6 +59,8 @@ export function normaliseWaMessage(wa) {
   const system = !!wa.messageStubType || type === "protocolMessage" || type === "reactionMessage" || type === "senderKeyDistributionMessage";
   const sender = wa.key.participantAlt || wa.key.participant || wa.key.remoteJid;
   return {
+    quotedId: ctx.stanzaId || "",
+    quotedFrom: ctx.participant ? jidNormalizedUser(ctx.participant) : "",
     id: wa.key.id,
     groupId: wa.key.remoteJid,
     senderId: jidNormalizedUser(sender),
@@ -74,7 +76,10 @@ export function normaliseWaMessage(wa) {
 }
 
 export class WhatsAppChannel {
-  constructor({ authDir, logger, isAllowedGroup, onMessage, onTyping, log = console.log, typingMsPerChar = 12, typingMaxMs = 2500 }) {
+  constructor({ authDir, logger, isAllowedGroup, onMessage, onTyping, onDirect, callReply = "", log = console.log, typingMsPerChar = 12, typingMaxMs = 2500 }) {
+    this.onDirect = onDirect;
+    this.callReply = callReply;
+    this.pendingWelcome = new Map(); // groupId -> { text, mentions, who } for customers who join by invite link
     this.authDir = authDir;
     this.logger = logger;
     this.isAllowedGroup = isAllowedGroup;
@@ -115,6 +120,7 @@ export class WhatsAppChannel {
       if (u.qr && onQr) onQr(u.qr);
       if (u.connection === "open") {
         this.me = jidNormalizedUser(this.sock.user?.id);
+        this.connected = true;
         this.log(`[wa] connected as ${this.me?.split("@")[0]}`);
         try {
           const groups = await this.sock.groupFetchAllParticipating();
@@ -129,6 +135,7 @@ export class WhatsAppChannel {
         }
       }
       if (u.connection === "close") {
+        this.connected = false;
         const code = u.lastDisconnect?.error?.output?.statusCode;
         if (code === DisconnectReason.loggedOut) {
           this.log("[wa] logged out. Delete the auth folder and scan the QR again.");
@@ -156,6 +163,35 @@ export class WhatsAppChannel {
     this.sock.ev.on("groups.upsert", onGroups);
     this.sock.ev.on("groups.update", onGroups);
 
+    // The bot can't talk on calls: decline politely and point to the group / the expert.
+    this.sock.ev.on("call", async (calls) => {
+      for (const call of calls || []) {
+        if (call.status !== "offer") continue;
+        try {
+          await this.sock.rejectCall(call.id, call.from);
+          await this.sock.sendMessage(call.from, { text: this.callReply || "Hi! This is the visa desk assistant, so I can't take calls. Please message in your visa group and your expert will get back to you." });
+          this.log("[wa] declined a call with a message");
+        } catch (e) {
+          this.log(`[wa] could not decline call: ${e.message}`);
+        }
+      }
+    });
+
+    // A customer who joined by invite link gets the welcome message then.
+    this.sock.ev.on("group-participants.update", async ({ id, participants, action }) => {
+      const p = this.pendingWelcome.get(id);
+      if (!p || action !== "add") return;
+      const joined = (participants || []).map((x) => jidNormalizedUser(typeof x === "string" ? x : x.phoneNumber || x.id || ""));
+      if (!joined.some((j) => j === p.who || j.endsWith("@lid"))) return;
+      this.pendingWelcome.delete(id);
+      try {
+        await this.sock.sendMessage(id, { text: p.text, mentions: p.mentions });
+        this.log(`[groups] customer joined ${id}; welcome posted`);
+      } catch (e) {
+        this.log(`[groups] could not post welcome: ${e.message}`);
+      }
+    });
+
     // Someone typing in an active group: tell the agent, so it waits for their next line.
     this.sock.ev.on("presence.update", ({ id, presences }) => {
       if (!isJidGroup(id) || !this.onTyping || !this.isAllowedGroup(id, this.subjects.get(id) || "")) return;
@@ -175,13 +211,30 @@ export class WhatsAppChannel {
       for (const wa of messages) {
         try {
           const jid = wa.key.remoteJid;
-          if (!isJidGroup(jid)) continue; // never act in 1:1 chats
+          if (!isJidGroup(jid)) {
+            // 1:1 chats: the bot never chats here, it only takes commands (e.g. /newgroup) from admins.
+            const msg = this.onDirect && normaliseWaMessage(wa);
+            if (msg && msg.text && !msg.system) {
+              const chat = jidNormalizedUser(wa.key.remoteJidAlt || jid);
+              const myLid = this.sock.user?.lid ? jidNormalizedUser(this.sock.user.lid) : "";
+              const self = msg.fromMe && (chat === this.me || (myLid && jidNormalizedUser(jid) === myLid));
+              await this.onDirect({ ...msg, chat, rawChat: jid, self });
+            }
+            continue;
+          }
           const subject = await this.subjectOf(jid);
           if (!this.isAllowedGroup(jid, subject)) continue;
           const msg = normaliseWaMessage(wa);
           if (!msg) continue;
           this.remember(wa);
           msg.groupSubject = subject;
+          // Tags: WhatsApp mentions carry the bot's phone id or its hidden LID. Normalise to "bot".
+          const mine = this.myIds();
+          msg.taggedBot = msg.mentions.some((j) => mine.has(j));
+          msg.mentions = msg.mentions.map((j) => (mine.has(j) ? "bot" : j));
+          msg.repliedToBot = !!msg.quotedFrom && mine.has(msg.quotedFrom);
+          // Blue ticks: mark it read, like a person who opened the chat.
+          if (!msg.fromMe) this.sock.readMessages([wa.key]).catch(() => {});
           await this.onMessage(msg);
         } catch (e) {
           this.log(`[wa] failed to handle message: ${e.message}`);
@@ -234,6 +287,56 @@ export class WhatsAppChannel {
     const quoted = quotedId ? this.recent.get(quotedId) : undefined;
     const sent = await this.sock.sendMessage(groupId, { text: body, mentions: jids }, quoted ? { quoted } : {});
     return sent?.key?.id;
+  }
+
+  myIds() {
+    const ids = new Set([this.me]);
+    if (this.sock.user?.lid) ids.add(jidNormalizedUser(this.sock.user.lid));
+    return ids;
+  }
+
+  // Delete a bot message for everyone (staff replied "/del" to it).
+  async deleteMessage(groupId, messageId, from) {
+    if (from && !this.myIds().has(from)) return; // only the bot's own messages
+    const key = this.recent.get(messageId)?.key || { remoteJid: groupId, id: messageId, fromMe: true };
+    await this.sock.sendMessage(groupId, { delete: key });
+    this.log(`[wa] deleted bot message ${messageId} on staff request`);
+  }
+
+  async addParticipants(groupId, jids) {
+    const res = await this.sock.groupParticipantsUpdate(groupId, jids, "add");
+    const blocked = res.filter((r) => !["200", "409"].includes(String(r.status)));
+    if (blocked.length) {
+      const link = `https://chat.whatsapp.com/${await this.sock.groupInviteCode(groupId)}`;
+      await this.sendText(groupId, `Couldn't add ${blocked.length === 1 ? "that number" : "some numbers"} directly (their privacy settings). Please share this invite link with them: ${link}`);
+    }
+    this.log(`[wa] /add: ${res.length - blocked.length} added, ${blocked.length} need the invite link`);
+  }
+
+  // Plain 1:1 message (replies to admin commands).
+  async sendDirect(jid, text) {
+    await this.sock.sendMessage(jid, { text });
+  }
+
+  async createBulkGroup(opts) {
+    const { createBulkGroup } = await import("../groups.js");
+    const r = await createBulkGroup(this.sock, { ...opts, log: this.log });
+    if (r.ok) {
+      this.subjects.set(r.groupId, r.subject);
+      if (this.isAllowedGroup(r.groupId, r.subject)) this.watchTyping(r.groupId);
+    }
+    return r;
+  }
+
+  async createCaseGroup(cmd, opts) {
+    const { createCaseGroup } = await import("../groups.js");
+    const r = await createCaseGroup(this.sock, cmd, { ...opts, log: this.log });
+    if (r.ok) {
+      this.subjects.set(r.groupId, r.subject);
+      this.watchTyping(r.groupId);
+      if (!r.added) this.pendingWelcome.set(r.groupId, { text: r.welcome, mentions: r.mentions, who: cmd.customerJid });
+    }
+    return r;
   }
 
   async react(groupId, messageId, emoji) {

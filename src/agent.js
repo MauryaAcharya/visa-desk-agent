@@ -70,6 +70,19 @@ export class DeskAgent {
     return "customer";
   }
 
+  // A group the bot just created: start the case with what the command told us, and record
+  // that the welcome / case-details message has already gone out (so the bot doesn't greet twice).
+  seedCase(groupId, { caseId, country, visaType, stage = "confirm_details", customer = "", agency = "", subject = "" }) {
+    const c = this.store.get(groupId, { ...metaFromSubject(subject), caseId, country, visaType });
+    Object.assign(c, { caseId: caseId || c.caseId, country: country || c.country, visaType: visaType || c.visaType, stage });
+    if (customer && !c.travellers) c.travellers = `${customer} (main applicant; co-travellers not confirmed yet)`;
+    if (agency) c.agency = agency;
+    else delete c.agency;
+    c.notes = [...(c.notes || []), `Group created by the desk for ${customer}. Welcome and case-details questions already posted.`];
+    this.store.save(c);
+    return c;
+  }
+
   // ---------- inbound ----------
 
   async onMessage(raw) {
@@ -89,13 +102,25 @@ export class DeskAgent {
       mentions: raw.mentions || [],
       quotedText: raw.quotedText || "",
       system: !!raw.system,
+      taggedBot: !!raw.taggedBot || (raw.mentions || []).includes("bot"),
+      repliedToBot: !!raw.repliedToBot,
     };
-    if (msg.senderId) c.participants[msg.senderId] = { name: msg.senderName, role };
+    // WhatsApp re-delivers messages after reconnects: never handle the same message twice.
+    if (msg.id && c.messages.some((m) => m.id === msg.id)) return;
+    // Keep what the bot learned about the person (real name, relation); only refresh name and role.
+    if (msg.senderId) c.participants[msg.senderId] = { ...c.participants[msg.senderId], name: msg.senderName, role };
     c.messages.push({ ...msg, text: redact(msg.text) });
 
     if (role === "bot") {
       this.store.save(c);
       return;
+    }
+    if (role === "staff" && msg.text.startsWith("/")) {
+      try {
+        if (await this.staffCommand(groupId, raw)) return this.store.save(c);
+      } catch (e) {
+        this.log?.(`[cmd] staff command failed: ${e.message}`);
+      }
     }
     if (role === "staff") {
       c.lastStaffAt = msg.ts;
@@ -116,7 +141,9 @@ export class DeskAgent {
     }
     this.store.save(c);
     if (isNoise(msg)) return;
-    this.batcher.push(groupId, msg, this.gapMs(batchGapFor(msg)));
+    // Tagged or replied to: answer fast, like a person who got a notification.
+    const kind = msg.taggedBot || msg.repliedToBot ? "quick" : batchGapFor(msg);
+    this.batcher.push(groupId, msg, this.gapMs(kind));
   }
 
   gapMs(kind) {
@@ -147,7 +174,7 @@ export class DeskAgent {
 
   mentionsBot(m) {
     const name = this.config.botName.toLowerCase();
-    return (m.text || "").toLowerCase().includes(`@${name}`) || m.mentions?.includes("bot");
+    return m.taggedBot || m.repliedToBot || (m.text || "").toLowerCase().includes(`@${name}`) || m.mentions?.includes("bot");
   }
 
   async handleBatch(groupId, msgs, { skipCooldown = false } = {}) {
@@ -177,7 +204,7 @@ export class DeskAgent {
       );
     }
 
-    // 3. A human expert is active: step back, but come back if the question sits unanswered.
+    // 3. An human expert is active: step back, but come back if the question sits unanswered.
     const staffActive = c.lastStaffAt && now - c.lastStaffAt < this.config.staffCooldownMs;
     if (!skipCooldown && staffActive && !forUs.some((m) => this.mentionsBot(m)) && !forUs.some((m) => asksIfBot(m.text))) {
       const wait = c.lastStaffAt + this.config.staffCooldownMs - now;
@@ -235,10 +262,23 @@ export class DeskAgent {
     if (!batch.some((m) => m.id === out.reply_to)) out.reply_to = batch[batch.length - 1].id;
     if (typeof out.text !== "string") out.text = "";
     // Never echo redaction tokens or anything that looks like a secret.
-    out.text = redact(out.text.replace(/@?\[(PHONE|EMAIL|PASSPORT|PAN|AADHAAR|ACCOUNT|NUMBER|REDACTED)\]/g, "")).trim().slice(0, 1500);
+    const TOKENS = /@?\[(PHONE|EMAIL|PASSPORT|PAN|AADHAAR|ACCOUNT|NUMBER|REDACTED)\]/g;
+    out.text = redact(out.text.replace(TOKENS, "")).replace(TOKENS, "").trim().slice(0, 1500);
     // "@Rahul Mehta" / "@your visa expert" render as broken mentions: use plain names.
     // Real mentions are added by the channel from the mentions list.
-    out.text = out.text.replace(/@(?=[\p{L}])/gu, "").replace(/[ \t]{2,}/g, " ");
+    out.text = out.text
+      .replace(/@(?=[\p{L}])/gu, "")
+      .replace(/\b(\p{Lu}\p{Ll}+)(?: \p{Lu}\p{Ll}+)+ \1\b/gu, "$1") // "Rahul Mehta Rahul ji" -> "Rahul ji"
+      .replace(/[ \t]{2,}/g, " ");
+    // The bot is only ever "the Visa Desk assistant": never name the builder or the AI behind it.
+    if (/\b(maurya|gemini|google ai|openrouter|nemotron|openai|chatgpt|gpt-\d|claude|anthropic|large language model|language model)\b/i.test(out.text)) {
+      out.text = "I'm the Visa Desk assistant, here to help with your visa application 😊 I don't have information about that, but I'm happy to help with anything about your visa.";
+    }
+    // A reply that quotes the bot's own instructions (prompt injection) is never posted.
+    if (/===\s*[A-Z]|\bhard rules\b|\bsystem prompt\b|\bOUTPUT FORMAT\b|\bREFERENCE CASES\b|\bcase_updates\b|"action"\s*:/i.test(out.text)) {
+      out.text = "";
+      if (out.action === "reply") out.reason = `Reply quoted internal instructions. ${out.reason || ""}`.trim();
+    }
     if (out.action === "reply" && !out.text) {
       out.action = "escalate";
       out.reason = `Empty reply from model. ${out.reason || ""}`.trim();
@@ -273,7 +313,38 @@ export class DeskAgent {
         alsoReact: d.also_react,
       });
     }
+    const about = batch.find((m) => m.id === d.reply_to) || [...batch].reverse().find((m) => m.role === "customer" || m.role === "agency");
+    this._currentSender = about?.senderId;
     this.mergeCaseUpdates(c, d.case_updates);
+    // Someone tagged the bot or replied to it: never ignore them.
+    const tagged = batch.filter((m) => this.mentionsBot(m));
+    if (d.action === "silent" && tagged.length) Object.assign(d, { action: "react", emoji: "👍", reply_to: tagged[tagged.length - 1].id, reason: `${d.reason || ""} (tagged: acknowledged)`.trim() });
+    // Safety net: if the reply tells the customer the expert will follow up, the expert must
+    // actually hear about it, even when the model forgot to fill notify_expert.
+    const expertName = this.expertFor(c.groupId).name || "";
+    const defers =
+      d.action === "reply" &&
+      /\b(will|'ll|shall)\b|\b(let me|i'?ll) (check|get|loop|flag|ask)|\bflagged\b|\bshared (it|this) with\b|\bkeep you (posted|updated)\b/i.test(d.text || "") &&
+      (/\bexpert\b|\bteam\b/i.test(d.text || "") || (expertName && (d.text || "").toLowerCase().includes(expertName.toLowerCase())));
+    // A customer saying something on their form / documents is wrong is always a correction for the expert.
+    const correction = batch.some(
+      (m) => (m.role === "customer" || m.role === "agency") && /\b(not (proper|correct|right)|(is|are|all) wrong|incorrect|mistake|(please|pls|kindly) (change|correct|update|mention|check)|instead of|should be)\b/i.test(m.text || ""),
+    );
+    // "How long will the visa take?" in English or Hinglish: processing times are the expert's call.
+    const timingAsk = batch.some(
+      (m) =>
+        (m.role === "customer" || m.role === "agency") &&
+        /\b(kitne din|kitna time|kab tak|kab aayega|kab milega|how long|how many (days|weeks)|processing time|when will (i|we) get)\b/i.test(m.text || ""),
+    );
+    const hasTask = typeof d.notify_expert === "string" && d.notify_expert.trim();
+    if (!hasTask && (d.action === "reply" || d.action === "react") && correction) {
+      d.notify_expert = "Correction requested by the customer (see their message). Please check and update.";
+    } else if (defers && !hasTask) {
+      d.notify_expert = "The bot told the customer you will follow up on this. Please reply in the group.";
+    } else if (!hasTask && d.action === "reply" && timingAsk) {
+      // Only the expert can give a timeline: even if the bot asked a clarifying question, tell them.
+      d.notify_expert = "The customer is asking how long the visa will take. Only you can give a timeline; please reply in the group.";
+    }
     // Task requests ("change my designation", "book Tuesday 12 PM"): acknowledge in the group,
     // and pass the task to the expert privately. The bot can't edit forms or book slots itself.
     if (typeof d.notify_expert === "string" && d.notify_expert.trim()) {
@@ -360,9 +431,27 @@ export class DeskAgent {
 
   mergeCaseUpdates(c, u) {
     if (!u || typeof u !== "object") return;
-    const map = { stage: "stage", country: "country", visa_type: "visaType", travel_dates: "travelDates", submission_city: "submissionCity" };
+    const map = {
+      stage: "stage",
+      country: "country",
+      visa_type: "visaType",
+      travel_dates: "travelDates",
+      submission_city: "submissionCity",
+      travellers: "travellers",
+      expenses_by: "expensesBy",
+      occupation: "occupation",
+      previous_visas: "previousVisas",
+      appointment: "appointment",
+    };
     for (const [k, field] of Object.entries(map)) {
-      if (typeof u[k] === "string" && u[k].trim()) c[field] = redact(u[k].trim()).slice(0, 80);
+      if (typeof u[k] === "string" && u[k].trim()) c[field] = redact(u[k].trim()).slice(0, field === "travellers" ? 200 : 80);
+    }
+    // Who the sender really is (name / role), learned in conversation.
+    const p = u.person;
+    const sender = this._currentSender;
+    if (p && typeof p === "object" && sender && c.participants?.[sender]) {
+      if (typeof p.name === "string" && p.name.trim()) c.participants[sender].realName = redact(p.name.trim()).slice(0, 60);
+      if (typeof p.role === "string" && p.role.trim()) c.participants[sender].relation = p.role.trim().slice(0, 30);
     }
     if (typeof u.note === "string" && u.note.trim()) {
       c.notes.push(redact(u.note.trim()).slice(0, 200));
@@ -370,11 +459,48 @@ export class DeskAgent {
     }
   }
 
+  // In a group with several customers / agency people, tag the person being answered (a real
+  // WhatsApp mention: "@<number>" in the text plus their id in `mentions`), the way staff do.
+  tagAsker(c, d, batch) {
+    const mentions = [...(d.mentions || [])];
+    let text = d.text || "";
+    const asker = batch.find((m) => m.id === d.reply_to) || batch[batch.length - 1];
+    const jid = asker?.senderId || "";
+    const people = Object.entries(c.participants || {}).filter(([, p]) => p.role === "customer" || p.role === "agency");
+    if (!jid.endsWith("@s.whatsapp.net") || people.length < 2 || mentions.includes(jid)) return { text, mentions };
+    const tag = `@${jid.split("@")[0]}`;
+    const first = (asker.senderName || "").split(" ")[0];
+    const lead = first && new RegExp(`^(hi |hello |dear )?${first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( ji| sir| ma'?am)?[,!]?\\s*`, "i");
+    text = lead && lead.test(text) ? text.replace(lead, (m0, hi = "", hon = "") => `${hi}${tag}${hon ? hon : " ji"}, `) : `${tag} ${text}`;
+    mentions.push(jid);
+    return { text, mentions };
+  }
+
+  // Staff commands typed in the group: reply "/del" to a bot message to delete it,
+  // "/add 98XXXXXXXX" to add someone (e.g. a co-traveller).
+  async staffCommand(groupId, raw) {
+    const t = (raw.text || "").trim();
+    if (/^\/(del|delete|undo)\b/i.test(t) && raw.quotedId) {
+      await this.channel.deleteMessage?.(groupId, raw.quotedId, raw.quotedFrom);
+      return true;
+    }
+    const add = t.match(/^\/add\s+(.+)$/i);
+    if (add) {
+      const { phoneToJid } = await import("./groups.js");
+      const jids = add[1].split(/[,;]| and /).map((s) => phoneToJid(s.trim())).filter(Boolean);
+      if (jids.length) await this.channel.addParticipants?.(groupId, jids);
+      return true;
+    }
+    return false;
+  }
+
   async finish(c, d, batch, extra = {}) {
     const now = this.clock();
     if (d.action === "reply" || d.action === "escalate") {
       const quote = batch.length > 1 || (c.messages.length && c.messages[c.messages.length - 1].id !== d.reply_to) ? d.reply_to : null;
-      const sentId = await this.channel.sendText(c.groupId, d.text, { quotedId: quote, mentions: d.mentions || [] });
+      const { text, mentions } = this.tagAsker(c, d, batch);
+      d.text = text;
+      const sentId = await this.channel.sendText(c.groupId, text, { quotedId: quote, mentions });
       c.messages.push({ id: sentId || `bot-${now}`, senderName: this.config.botName, role: "bot", text: d.text, ts: now, attachments: [] });
       c.lastBotAt = now;
       if (d.action === "reply") c.stats.replies += 1;

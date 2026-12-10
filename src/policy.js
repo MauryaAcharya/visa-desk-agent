@@ -95,6 +95,17 @@ export const HARD_RULES = [
     reason: "Advice on moving money for a statement is case-specific.",
   },
   {
+    // Seen in the SGP chat: a document that falls short of the checklist needs the expert's call.
+    category: "document-gap",
+    re: /\b((only|just) (the )?(last )?(one|two|1|2) (year'?s?|yrs?)( of)? (itr|income tax)|(only|just) (filed|have) (itr|income tax returns?) (for )?(one|two|1|2)|(itr|income tax).{0,30}(only|just) (one|two|1|2) years?|(pay ?slip|salary slip)s? (is |are )?(not|yet to be|still not) (yet )?(released|generated|issued|out|available)|not (yet )?(got|received) (my |the )?(pay ?slip|salary slip)|(changed|new|switched|moved) (the |my |our )?salary account|salary account (was |is |has been )?(changed|switched|moved|new)|balance.{0,25}\b(only|just|less than|below|under) (rs\.? ?|inr ?|₹ ?)?\d[\d,.]*|(only|just) (the )?(last )?(one|two|1|2) years?.{0,25}\b(itr|income tax)|(i|we) can be the sponsor for all|sponsor (for )?all \d+|one sponsor for (all|everyone))\b/i,
+    reason: "A document falls short of the checklist: the expert must decide what to do.",
+  },
+  {
+    category: "urgent-change",
+    re: /\b((lost|stolen|misplaced|damaged|torn) (my |our |his |her |the )?passport|passport (is |got |was )?(lost|stolen|damaged|torn|expired|expiring)|(flight|travel|travelling|trip|departure|leaving|fly(ing)?) (is )?(tomorrow|today|tonight|day after tomorrow)|need (it|the visa|visa) (urgently|by tomorrow|today)|urgent(ly)? (visa|appointment)|(son|daughter|child|kid|minor)\b.{0,40}\b(alone|unaccompanied|without (us|parents))|(already )?submitted.{0,60}(dates?|plan|trip) (have |has )?(changed|change|shifted|postponed)|(dates?|plan|trip) (have |has )?(changed|shifted|postponed).{0,40}(after|already) submi|cancel (the |our |my )?(trip|travel|plan|visa)|stop the application|withdraw (the |my |our )?application)\b/i,
+    reason: "Urgent or changed situation (lost passport, travel imminent, minor, change/cancel after filing): expert must act.",
+  },
+  {
     category: "legal-medical",
     re: /\b(overstay|overstayed|deport|criminal|police (case|record|verification)|court case|\bfir\b|pregnan|blacklist|banned from|minor travelling|child travelling alone)\b/i,
     reason: "Legal / medical / immigration-status situation.",

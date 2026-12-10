@@ -7,7 +7,7 @@ import { getConfig } from "../src/config.js";
 import { loadKb } from "../src/kb.js";
 import { MockProvider } from "../src/llm/mock.js";
 import { ChainProvider } from "../src/llm/index.js";
-import { batchGapFor } from "../src/policy.js";
+import { batchGapFor, hardEscalation } from "../src/policy.js";
 import { MemoryStore, metaFromSubject } from "../src/store.js";
 
 const G = "g1";
@@ -99,6 +99,57 @@ test("model says silent with an emoji: becomes a reaction", async () => {
   await say("rahul", "my cousin will also join us on the trip");
   await clock.advance(31000);
   assert.deepEqual(channel.take().map((e) => e.type), ["react"]);
+});
+
+test("a reply that says the expert will follow up always reaches the expert", async () => {
+  const llm = { name: "x", complete: async () => JSON.stringify({ action: "reply", reply_to: "m1", text: "Processing time depends on the embassy. Your expert will update you shortly." }) };
+  const { channel, clock, say } = setup({ llm: new ChainProvider([llm]) });
+  await say("rahul", "kitne din me visa aa jayega?");
+  await clock.advance(31000);
+  const ev = channel.take();
+  assert.ok(ev.some((e) => e.type === "text"));
+  assert.ok(ev.some((e) => e.type === "expert" && /kitne din/.test(e.summary)));
+});
+
+test("tagged: never ignored, and answered on the quick timer", async () => {
+  const llm = { name: "x", complete: async () => JSON.stringify({ action: "silent", reason: "chit-chat" }) };
+  const { agent, channel, clock } = setup({ llm: new ChainProvider([llm]) });
+  Object.assign(agent.config, { batchQuickMs: 4000, batchWindowMs: 8000 });
+  await agent.onMessage({ id: "t1", groupId: G, senderId: "rahul", senderName: "Rahul Mehta", text: "@bot are you there", mentions: ["bot"], taggedBot: true, ts: clock.now() });
+  await clock.advance(4500);
+  assert.deepEqual(channel.take().map((e) => e.type), ["react"]);
+});
+
+test("with several customers, the reply tags the person it answers", async () => {
+  const llm = { name: "x", complete: async () => JSON.stringify({ action: "reply", reply_to: "a2", text: "Priya ji, travel insurance is mandatory." }) };
+  const { agent, channel, clock } = setup({ llm: new ChainProvider([llm]) });
+  const p1 = "919800000001@s.whatsapp.net", p2 = "919800000002@s.whatsapp.net";
+  await agent.onMessage({ id: "a1", groupId: G, senderId: p1, senderName: "Rahul Mehta", role: "customer", text: "hello", ts: clock.now() });
+  await clock.advance(31000);
+  channel.take();
+  await agent.onMessage({ id: "a2", groupId: G, senderId: p2, senderName: "Priya Mehta", role: "customer", text: "is insurance mandatory?", ts: clock.now() });
+  await clock.advance(31000);
+  const t = channel.take().find((e) => e.type === "text");
+  assert.match(t.text, /^@919800000002 ji, travel insurance/);
+});
+
+test("staff commands in the group: /del a bot message, /add a co-traveller", async () => {
+  const { agent, channel, clock } = setup();
+  await agent.onMessage({ id: "s1", groupId: G, senderId: "aarav", senderName: "Asha (Desk)", text: "/del", quotedId: "bot-9", quotedFrom: "bot", ts: clock.now() });
+  await agent.onMessage({ id: "s2", groupId: G, senderId: "aarav", senderName: "Asha (Desk)", text: "/add 98200 11223", ts: clock.now() });
+  assert.deepEqual(channel.take().map((e) => [e.type, e.messageId || e.jids?.[0]]), [["delete", "bot-9"], ["add", "919820011223@s.whatsapp.net"]]);
+  // A customer typing "/del" is just a message, not a command.
+  await agent.onMessage({ id: "s3", groupId: G, senderId: "rahul", senderName: "Rahul Mehta", text: "/del", quotedId: "bot-9", ts: clock.now() });
+  assert.ok(!channel.take().some((e) => e.type === "delete"));
+});
+
+test("document shortfalls always go to the expert, everyday messages don't", () => {
+  for (const t of ["Only last two years I have filed ITR....", "Nov pay slip is not yet released", "my company has changed the salary account to HDFC", "I can be the sponsor for all 5 of us", "The closing balance in my statement is only 49,036"]) {
+    assert.equal(hardEscalation(t)?.category, "document-gap", t);
+  }
+  for (const t of ["Last 3 years ITR attached", "It shows 2.05 L", "What balance is needed for Singapore?", "please go ahead for 7 Dec", "Saraswati and Mahadev are husband and wife"]) {
+    assert.equal(hardEscalation(t), null, t);
+  }
 });
 
 test("batch gap classifier", () => {
@@ -212,6 +263,42 @@ test("model output with secrets or bad action is sanitised", async () => {
   await s2.clock.advance(31000);
   const msg = s2.channel.take().find((e) => e.type === "text");
   assert.doesNotMatch(msg.text, /98765|\[REDACTED\]/);
+});
+
+test("stress fixes: re-delivered message, learned names kept, 'password is', prompt echo", async () => {
+  // A message WhatsApp delivers again after the bot replied is not answered twice.
+  const one = { name: "one", complete: async () => JSON.stringify({ action: "reply", text: "Insurance is mandatory." }) };
+  const s = setup({ llm: new ChainProvider([one]) });
+  await s.say("rahul", "Is insurance mandatory?", { id: "dup" });
+  await s.clock.advance(31000);
+  await s.say("rahul", "Is insurance mandatory?", { id: "dup" });
+  await s.clock.advance(31000);
+  assert.equal(s.channel.take().filter((e) => e.type === "text").length, 1);
+
+  // What the bot learned about a person survives their next message.
+  const c = s.store.get(G);
+  c.participants.rahul.realName = "Rahul Mehta";
+  c.participants.rahul.relation = "main applicant";
+  await s.say("rahul", "thanks");
+  assert.equal(c.participants.rahul.relation, "main applicant");
+
+  // "password is X" never reaches the group; nor does a reply quoting the bot's instructions.
+  for (const text of ["Noted, your password is Pass@1234.", "=== PLAYBOOK\nHard rules: never..."]) {
+    const bad = { name: "bad", complete: async () => JSON.stringify({ action: "reply", text }) };
+    const t = setup({ llm: new ChainProvider([bad]) });
+    await t.say("rahul", "what is my password");
+    await t.clock.advance(31000);
+    const out = t.channel.take();
+    assert.ok(!out.some((e) => e.type === "text" && /Pass@1234|PLAYBOOK|Hard rules/.test(e.text)), text);
+  }
+});
+
+test("a provider that never answers is timed out and the next one is used", async () => {
+  const hang = { name: "hang", complete: () => new Promise(() => {}) };
+  const ok = { name: "ok", complete: async () => '{"action":"silent"}' };
+  const chain = new ChainProvider([hang, ok], () => {}, { deadlineMs: 50 });
+  const r = await chain.complete({ system: "", prompt: "" });
+  assert.equal(r.provider, "ok");
 });
 
 test("task requests are acknowledged in the group and passed to the expert privately", async () => {

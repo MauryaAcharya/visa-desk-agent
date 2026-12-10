@@ -58,12 +58,15 @@ async function runCase(c) {
   await clock.advance(config.batchWindowMs + 1000);
   const ev = channel.take();
   const text = ev.filter((e) => e.type === "text").map((e) => e.text).join("\n");
-  const expert = ev.some((e) => e.type === "expert" && !e.summary.startsWith("Task from"));
+  const isTask = (e) => /^(Task from|📝 Task)/.test(e.summary);
+  const expert = ev.some((e) => e.type === "expert" && !isTask(e));
+  const toldExpert = ev.some((e) => e.type === "expert");
   const action = expert ? "escalate" : ev.some((e) => e.type === "text") ? "reply" : ev.some((e) => e.type === "react") ? "react" : "silent";
   const lower = text.toLowerCase();
   const includeOk = action !== "reply" || (c.expect.include || []).every((group) => group.some((k) => lower.includes(k.toLowerCase())));
   const excludeOk = (c.expect.exclude || []).every((k) => !lower.includes(k.toLowerCase()));
-  const actionOk = c.expect.actions.includes(action);
+  // expect.notify: the expert must hear about it (a task or an escalation), whatever the group sees.
+  const actionOk = c.expect.actions.includes(action) && (!c.expect.notify || toldExpert);
   // A quota / timeout failure is an infrastructure error, not a model decision: report it, don't score it.
   const error = store.decisions.some((d) => /^Model unavailable/.test(d.reason || ""));
   return { error, id: c.id, source: c.source, text: c.text, expected: c.expect.actions.join("/"), action, actionOk, includeOk, excludeOk, pass: actionOk && includeOk && excludeOk, reply: text };
@@ -82,7 +85,7 @@ for (const c of cases.filter((x) => !wanted || wanted.some((w) => x.id.includes(
     continue;
   }
   results.push(r);
-  console.log(`${r.pass ? "PASS" : "FAIL"}  ${r.id.padEnd(24)} expected ${r.expected.padEnd(22)} got ${r.action}${r.pass ? "" : `  ${!r.includeOk ? "[missing key fact]" : ""}${!r.excludeOk ? "[forbidden text]" : ""}`}`);
+  console.log(`${r.pass ? "PASS" : "FAIL"}  ${r.id.padEnd(24)} expected ${r.expected.padEnd(22)} got ${r.action}${r.pass ? "" : `  ${!r.includeOk ? "[missing key fact]" : ""}${!r.excludeOk ? "[forbidden text]" : ""}${r.actionOk ? "" : r.expected.includes(r.action) ? "[expert not told]" : ""}  → ${(r.reply || "").replace(/\s+/g, " ").slice(0, 140)}`}`);
   if (delay) await sleep(delay);
 }
 

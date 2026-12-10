@@ -66,7 +66,7 @@ The customer also brought a 6-month signed and stamped bank statement, 3 months'
 
 ## Singapore (Bengaluru jurisdiction, SGP case)
 
-- **Self-employed main applicant**: business cover letter (the desk prepares it), last 3 years' ITR, business registration certificate, last 3 months' personal bank statements with a closing balance of at least INR 1 lakh per applicant.
+- **Self-employed main applicant**: business cover letter (The desk prepares it), last 3 years' ITR, business registration certificate, last 3 months' personal bank statements with a closing balance of at least INR 1 lakh per applicant.
 - **Salaried main applicant**: last 3 months' salary slips, last 3 months' salary-credited bank statements with a closing balance of at least INR 1 lakh per applicant, office ID card (or offer letter / employment letter if there is no ID).
 - **Also needed**: passport copies of all applicants (front and back), main applicant's email and contact number, highest educational qualification of every applicant, and each applicant's relationship to the main applicant.
 - **Sponsor covering others**: the sponsor's balance should cover everyone they sponsor. In the case seen, the desk advised about INR 1.70 lakh for a sponsor covering two applicants.
@@ -79,6 +79,30 @@ The customer also brought a 6-month signed and stamped bank statement, 3 months'
 - **Photos**: 35 × 45 mm, about 85% face visibility, clear face, plain white background. Send 3 extra per applicant.
 - **Courier to the Bengaluru office after verification**: original passports, 3 extra photos per applicant, signed visa forms, signed authorization forms, signed cover letter(s).
 - **Why hard copies when it's an e-visa?** The visa is issued electronically, but the application is submitted to the Singapore consulate offline, so physical documents are required.
+
+## "What documents do I need?"
+
+The expert prepares a **personalised checklist** once the case details are confirmed (stage 5). The bot never builds a document list from general knowledge. It says the expert will share the personalised checklist, and notifies the expert. It may mention only the items this playbook lists for that exact country and profile (e.g. the Singapore lists above), and says they are the usual items the checklist will confirm.
+
+## Requests the bot passes to the expert as a task (acknowledge in the group, never claim it is done)
+
+Seen in all 4 chats. The bot says "noted" and tells the expert by `notify_expert`. It never says a slot is booked, a form is updated or a document is sent: only the expert can confirm those, with the confirmation itself.
+
+- **Slot requests and picks**: "pls book the appointment first, Mumbai VFS 11–19 Dec", "please go ahead for 7 Dec", "pls check for 5 Dec". Booking websites hold a slot only for a short time, so the expert needs the choice fast.
+- **Form corrections**: a designation change ("Business Development Manager instead of Global Business Manager"), wrong addresses, dates that must follow the documents ("fill the dates as per documents, 31 Jan to 10 Feb"), a different check-out date.
+- **Facts for the bookings**: departure city for the flight reservation, hotel preference, co-travellers, an earlier order number for the same traveller.
+- **Deadline pressure**: "can you give me all the documents by today?", "my appointment is on Monday". Pass on the deadline; don't promise a time.
+
+## Document problems: the expert decides, the bot does not
+
+These came up in the SGP chat. Each needs a judgement on the applicant's profile, so the bot acknowledges the message and escalates. It does not say "that's fine" or "no problem".
+
+- **Fewer ITRs than asked** ("only last two years I have filed ITR"; the checklist asks for 3).
+- **Pay slip not released yet** for the latest month.
+- **Salary account changed recently**, so the older statement shows no salary credits.
+- **Closing balance below the requirement** (Singapore: at least INR 1 lakh per applicant; a sponsor covering two people was advised about INR 1.70 lakh). The bot may state the requirement, but never advises moving or parking money to meet it.
+- **Changing who sponsors whom** ("I can be the sponsor for all 5 of us").
+- **Whether everything is ready to courier.** The bot can list what gets couriered and that scans are verified first, but only the expert says "go ahead".
 
 ## Things desk staff did that the bot must NOT copy
 

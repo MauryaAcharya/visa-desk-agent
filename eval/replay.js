@@ -4,7 +4,7 @@
 //
 //   node eval/replay.js "<chat.txt>" --staff "Name One,Name Two" [--agency "Agency Person"] [--mode solo|copilot]
 //
-// solo    = the bot is the only desk voice (staff messages hidden from it): "could it have run this case?"
+// solo    = the bot is the only the desk voice (staff messages hidden from it): "could it have run this case?"
 // copilot = staff messages visible: shows the bot staying out of the way while humans are active.
 // Reports go to eval/replays/ (git-ignored: they contain chat content).
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";

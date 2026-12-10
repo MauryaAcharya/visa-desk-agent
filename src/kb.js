@@ -12,6 +12,13 @@ export function loadKb(dir = join(ROOT, "kb")) {
     playbook: read("playbook.md"),
     style: read("style.md"),
     escalation: read("escalation.md"),
+    references: (() => {
+      try {
+        return read("reference-cases.md");
+      } catch {
+        return "";
+      }
+    })(),
     faq,
     search: (text, limit = 3) => searchFaq(faq, text, limit),
   };

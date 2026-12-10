@@ -1,6 +1,6 @@
 # Eval report
 
-Generated 2026-12-10T05:21:34.903Z · brain: `offline-faq` · set: `heldout`
+Generated 2026-12-10T05:03:51.848Z · brain: `offline-faq` · set: `heldout`
 
 | Metric | Value | What it means |
 |---|---|---|
