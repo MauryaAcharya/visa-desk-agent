@@ -15,7 +15,7 @@ So the goal isn't "answer 80% of messages". It's to **take the 80% that is routi
 
 | Decision | Why | Trade-off |
 |---|---|---|
-| **Batching (45 s window, 3× cap)** | People type in bursts and co-travellers pile on. One reply per burst reads human and halves LLM calls. | Up to 45 s slower first response. Still far faster than the chats' 10–60 min. |
+| **Adaptive batching (4 s after a complete question, 8 s default, 15 s after "hi" or an unfinished line, 25 s cap)** | People type in bursts and co-travellers pile on. One reply per burst reads human and halves LLM calls. The gap depends on how finished the last message looks, and stretches while WhatsApp shows someone typing. "Typing…" starts while the model thinks (about 1 s), so a routine answer lands in about 6 to 7 s. | A customer who sends a follow-up more than 4 s after a complete question may get two replies instead of one. A fixed 45 s window avoided that, but made every answer slow. |
 | **Hard rules before the LLM** | Money, complaints, status, refusals, form mismatches, misrepresentation, funds arrangement, legal/medical and "talk to a human" always go to a person. Regex is predictable, testable and costs nothing. | Can over-escalate on edge phrasing. Over-escalating is the safe failure. |
 | **Reactions without the LLM** | 35% of customer and agency messages are acks or bare documents. Reacting 👍 is what the experts do implicitly, and it saves free-tier quota. | None meaningful. |
 | **Step back when a human is active (5 min)** | Avoids double answers and contradicting the expert. If the question sits unanswered, the bot steps in. | Slower answer while staff are in the thread, which is the right call. |

@@ -9,9 +9,10 @@ export class GeminiProvider {
     this.jsonMode = true;
   }
 
-  // "Model is experiencing high demand" (503) is usually brief: retry with backoff before giving up.
+  // "Model is experiencing high demand" (503) is usually brief: retry once, quickly. If it is
+  // still busy, the chain moves on to the next model rather than keep the customer waiting.
   async complete(req) {
-    const waits = [2000, 6000];
+    const waits = [1000];
     for (let attempt = 0; ; attempt++) {
       try {
         return await this.once(req);

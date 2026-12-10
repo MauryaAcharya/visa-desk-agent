@@ -2,7 +2,7 @@
 // batches them, decides reply / react / silent / escalate, and acts through the channel.
 import { Batcher } from "./batcher.js";
 import { parseJsonLoose } from "./llm/index.js";
-import { asksIfBot, hardEscalation, isAck, isNoise } from "./policy.js";
+import { asksIfBot, batchGapFor, hardEscalation, isAck, isNoise, isQuestion } from "./policy.js";
 import { ACTIONS, buildSystemPrompt, buildUserPrompt } from "./prompt.js";
 import { redact } from "./redact.js";
 import { metaFromSubject } from "./store.js";
@@ -33,6 +33,7 @@ export class DeskAgent {
     this.deferred = new Map();
     this.batcher = new Batcher({
       windowMs: config.batchWindowMs,
+      maxWaitMs: config.batchMaxMs ?? config.batchWindowMs * 3,
       onFlush: (groupId, msgs) => this.handleBatch(groupId, msgs),
       setTimer,
       clearTimer,
@@ -115,7 +116,19 @@ export class DeskAgent {
     }
     this.store.save(c);
     if (isNoise(msg)) return;
-    this.batcher.push(groupId, msg);
+    this.batcher.push(groupId, msg, this.gapMs(batchGapFor(msg)));
+  }
+
+  gapMs(kind) {
+    const { batchQuickMs, batchWindowMs, batchSlowMs } = this.config;
+    if (kind === "quick") return Math.min(batchQuickMs ?? batchWindowMs, batchWindowMs);
+    if (kind === "slow") return Math.max(batchSlowMs ?? batchWindowMs, batchWindowMs);
+    return batchWindowMs;
+  }
+
+  // The channel saw a group member start or stop typing. Hold the waiting burst while they type.
+  onTyping(groupId, typing) {
+    this.batcher.hold(groupId, typing ? this.gapMs("slow") : undefined);
   }
 
   async flushAll() {
@@ -172,9 +185,15 @@ export class DeskAgent {
       return this.finish(c, { action: "silent", reason: `desk staff active; will step in after ${Math.round(wait / 1000)}s if unanswered.` }, forUs);
     }
 
-    // 4. Model decision.
-    const decision = await this.think(c, forUs);
-    return this.apply(c, decision, forUs);
+    // 4. Model decision. If a question is waiting, show "typing…" while the model thinks,
+    // so the thinking time counts towards the typing pause instead of adding to it.
+    if (forUs.some((m) => isQuestion(m.text))) await this.channel.startTyping?.(groupId);
+    try {
+      const decision = await this.think(c, forUs);
+      return await this.apply(c, decision, forUs);
+    } finally {
+      await this.channel.stopTyping?.(groupId);
+    }
   }
 
   defer(groupId, msgs, waitMs) {

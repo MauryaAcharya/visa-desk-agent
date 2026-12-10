@@ -18,6 +18,8 @@ const channel = new WhatsAppChannel({
   // Only act in groups listed in config/groups.json, or whose subject matches WA_GROUP_SUBJECT_REGEX.
   isAllowedGroup: (jid, subject) => Boolean(groups[jid]) || subjectPattern.test(subject || ""),
   onMessage: (msg) => agent.onMessage(msg),
+  onTyping: (groupId, typing) => agent.onTyping(groupId, typing),
+  typingMaxMs: Number(process.env.TYPING_MAX_MS || 2500),
   log: (m) => console.log(m),
 });
 
@@ -29,7 +31,9 @@ const channel = new WhatsAppChannel({
   },
 }));
 groups = agent.groups;
-console.log(`[app] brain: ${agent.llm.name} · batch window ${agent.config.batchWindowMs / 1000}s · groups configured: ${Object.keys(groups).length}`);
+const s = (ms) => `${ms / 1000}s`;
+const cfg = agent.config;
+console.log(`[app] brain: ${agent.llm.name} · wait after a message: ${s(cfg.batchQuickMs)} if complete, ${s(cfg.batchWindowMs)} default, ${s(cfg.batchSlowMs)} after "hi", max ${s(cfg.batchMaxMs)} · groups configured: ${Object.keys(groups).length}`);
 
 await channel.start({
   onQr: (qr) => {

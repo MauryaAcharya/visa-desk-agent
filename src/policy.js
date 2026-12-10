@@ -38,6 +38,24 @@ export function isQuestion(text) {
   );
 }
 
+// How long to wait for more messages after this one, judged by how finished it looks.
+// "quick": a complete question, a document, an "ok" (answer soon).
+// "slow":  a greeting or a lead-in ("hi sir", "one doubt", "also,"): more is coming.
+// "normal": everything else.
+const LEAD_IN =
+  /^((hi|hii+|hello|hey|hlo|good (morning|afternoon|evening)|namaste|namaskar|dear|greetings)( (sir|ma'?am|mam|team|all|ji|everyone|there))*|sir|ma'?am|mam|team|one (more )?(thing|doubt|question|query)|i have (a|one|some) (doubt|question|query|queries)|(quick|small) (doubt|question|query)|also|and|wait|1 min|one min(ute)?|another (thing|doubt|question))[\s.!,:…-]*$/i;
+const TRAILING = /(,|:|;|-|\.\.\.|…|\b(and|also|or|but|because|so|like|with|for|the|to))\s*$/i;
+
+export function batchGapFor(msg) {
+  const t = (msg.text || "").trim();
+  if (!t) return msg.attachments?.length ? "quick" : "normal";
+  if (LEAD_IN.test(t) || TRAILING.test(t)) return "slow";
+  if (isAck(t)) return "quick";
+  if (/\?\s*[\p{Extended_Pictographic}\s]*$/u.test(t)) return "quick";
+  if (isQuestion(t) && t.length >= 12 && /[.!?\p{Extended_Pictographic}]$|[a-z0-9)]$/iu.test(t)) return "quick";
+  return "normal";
+}
+
 const ARE_YOU_BOT = /\b(are you|r u|is this|am i (talking|chatting) (to|with))\b.{0,20}\b(bot|ai|robot|automated|human|real person|machine)\b/i;
 
 export const HARD_RULES = [

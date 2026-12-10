@@ -29,7 +29,7 @@ customer / family / agency ─┐
                             │  messages
                             ▼
    ┌──────────── Visa Desk Agent ─────────────┐
-   │ 1. batch a burst of messages (45 s)     │
+   │ 1. batch a burst (4–15 s quiet gap)     │
    │ 2. hard rules → escalate (money, status,│
    │    complaints, form mismatches, legal)  │
    │ 3. "ok" / "thanks" / docs → react       │
@@ -82,7 +82,7 @@ npm run whatsapp
 2. The terminal lists every group the number is in and marks which ones the bot will act in. A group is active if it's listed in `config/groups.json` (copy `config/groups.example.json`) or its subject contains "Visa Desk" or "VD-".
 3. Add the number to a test group with a second phone and chat.
 
-The bot never acts in 1:1 chats. It shows "typing…" before sending, and DMs escalation summaries to `EXPERT_WA_ID`.
+The bot never acts in 1:1 chats. It shows "typing…" while it thinks, waits longer if it sees someone in the group still typing, and DMs escalation summaries to `EXPERT_WA_ID`. Reply-speed settings are in `.env.example` (`BATCH_*`, `TYPING_MAX_MS`).
 
 > ⚠️ This connector uses Baileys, an unofficial WhatsApp Web client. Fine for a demo on a number you can lose, **not** for production (see "Going to production").
 
@@ -91,7 +91,8 @@ The bot never acts in 1:1 chats. It shows "typing…" before sending, and DMs es
 | Situation (seen in the reference chats) | What the bot does |
 |---|---|
 | "Inviting person ka ID proof bhi chahiye?" | Replies from the playbook: recommended to attach. |
-| Two people ask two things within a minute | Waits for the burst to end, then sends one numbered reply. |
+| A complete question | Replies in about 6 to 7 seconds: a 4 s pause in case another line is coming, about 1 s for the model, and a short "typing…" that overlaps the thinking. |
+| "Hi sir" … "one doubt" … the question | Waits longer after a greeting or a line that's clearly unfinished, then sends one reply to the whole burst (never holds more than 25 s). |
 | "Ok", "Thanks", "Approved", 👍, a PDF with no question | Reacts 👍 or 🙏. No message, no LLM call. |
 | Agency to client: "@client please share salary slips" | Stays silent. They aren't talking to the desk. |
 | Expert posted 2 minutes ago, customer asks something | Stays quiet. Answers only if nobody replies within 5 minutes. |

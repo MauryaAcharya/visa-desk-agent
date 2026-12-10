@@ -16,7 +16,8 @@ export function loadEnv(file = join(ROOT, ".env")) {
     const eq = line.indexOf("=");
     if (eq < 1) continue;
     const key = line.slice(0, eq).trim();
-    let val = line.slice(eq + 1).trim();
+    // Allow inline comments: "BATCH_WINDOW_MS=8000   # comment" (needs a space before the #).
+    let val = line.slice(eq + 1).replace(/\s+#.*$/, "").trim();
     if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
       val = val.slice(1, -1);
     }
@@ -51,11 +52,18 @@ export function getConfig(overrides = {}) {
         baseUrl: env.OPENAI_BASE_URL || "https://api.groq.com/openai/v1",
         model: env.OPENAI_MODEL || "openai/gpt-oss-20b",
       },
-      timeoutMs: num(env.LLM_TIMEOUT_MS, 45000),
+      // A typical call takes about 1 s. A stuck call moves to the next model after this.
+      timeoutMs: num(env.LLM_TIMEOUT_MS, 20000),
     },
-    // Wait this long after the last message in a group before answering, so a burst
-    // of messages ("hi" / "one doubt" / "insurance mandatory?") gets one reply.
-    batchWindowMs: num(env.BATCH_WINDOW_MS, 45000),
+    // Adaptive batching: after each message the bot waits for a quiet gap before answering,
+    // so "hi" / "one doubt" / "insurance mandatory?" gets one reply. The gap depends on how
+    // finished the last message looks (see batchGapFor in policy.js):
+    batchQuickMs: num(env.BATCH_QUICK_MS, 4000), //   a complete question, a document or an "ok"
+    batchWindowMs: num(env.BATCH_WINDOW_MS, 8000), // anything else
+    batchSlowMs: num(env.BATCH_SLOW_MS, 15000), //    "hi", "one doubt", a line ending in "and" or ","
+    batchMaxMs: num(env.BATCH_MAX_MS, 25000), //      never hold a burst longer than this
+    // How long to show "typing…" before a reply, in total. Time spent thinking counts towards it.
+    typingMaxMs: num(env.TYPING_MAX_MS, 2500),
     // If a human expert posted in the group within this window, the bot stays out unless
     // it is mentioned or something must be escalated.
     staffCooldownMs: num(env.STAFF_COOLDOWN_MS, 5 * 60 * 1000),

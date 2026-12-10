@@ -7,6 +7,7 @@ import { getConfig } from "../src/config.js";
 import { loadKb } from "../src/kb.js";
 import { MockProvider } from "../src/llm/mock.js";
 import { ChainProvider } from "../src/llm/index.js";
+import { batchGapFor } from "../src/policy.js";
 import { MemoryStore, metaFromSubject } from "../src/store.js";
 
 const G = "g1";
@@ -43,12 +44,49 @@ test("a burst of messages gets one batched reply after the window", async () => 
   await say("rahul", "hi");
   await clock.advance(5000);
   await say("rahul", "is travel insurance mandatory?");
-  await clock.advance(10000);
+  await clock.advance(3000);
   assert.equal(channel.events.length, 0, "nothing sent before the window closes");
   await clock.advance(30000);
   const texts = channel.take().filter((e) => e.type === "text");
   assert.equal(texts.length, 1);
   assert.match(texts[0].text, /mandatory/i);
+});
+
+test("adaptive wait: fast after a complete question, patient after 'hi'", async () => {
+  const fast = { batchQuickMs: 4000, batchWindowMs: 8000, batchSlowMs: 15000, batchMaxMs: 25000 };
+  const { agent, channel, clock, say } = setup();
+  Object.assign(agent.config, fast);
+  await say("rahul", "hi sir");
+  await clock.advance(10000);
+  assert.equal(channel.events.length, 0, "still waiting after a bare greeting");
+  await say("rahul", "is travel insurance mandatory?");
+  await clock.advance(3000);
+  assert.equal(channel.events.length, 0, "not yet: the customer may add a line");
+  await clock.advance(1500);
+  const texts = channel.take().filter((e) => e.type === "text");
+  assert.equal(texts.length, 1, "one reply for greeting + question, about 4 s after the question");
+  assert.match(texts[0].text, /mandatory/i);
+});
+
+test("someone typing holds the burst, but never past the cap", async () => {
+  const { agent, channel, clock, say } = setup();
+  Object.assign(agent.config, { batchQuickMs: 4000, batchWindowMs: 8000, batchSlowMs: 15000, batchMaxMs: 25000 });
+  agent.batcher.maxWaitMs = 25000;
+  await say("rahul", "is travel insurance mandatory?");
+  await clock.advance(3000);
+  agent.onTyping(G, true);
+  await clock.advance(10000);
+  assert.equal(channel.events.length, 0, "held while typing");
+  agent.onTyping(G, true);
+  await clock.advance(13000);
+  assert.ok(channel.take().some((e) => e.type === "text"), "sent by the 25 s cap");
+});
+
+test("batch gap classifier", () => {
+  for (const t of ["hi", "Hello sir", "Good morning team", "one doubt", "I have a question", "Also,", "we are going to Germany and"]) assert.equal(batchGapFor({ text: t }), "slow", t);
+  for (const t of ["Is travel insurance mandatory?", "ok", "Thanks", "insurance mandatory hai kya?", "What size photo do we need"]) assert.equal(batchGapFor({ text: t }), "quick", t);
+  assert.equal(batchGapFor({ text: "", attachments: [{ kind: "document" }] }), "quick");
+  assert.equal(batchGapFor({ text: "My flight is on 12 March from Mumbai" }), "normal");
 });
 
 test("acknowledgement gets a reaction, not a message", async () => {

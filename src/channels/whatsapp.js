@@ -59,13 +59,17 @@ export function normaliseWaMessage(wa) {
 }
 
 export class WhatsAppChannel {
-  constructor({ authDir, logger, isAllowedGroup, onMessage, log = console.log, typingMsPerChar = 35 }) {
+  constructor({ authDir, logger, isAllowedGroup, onMessage, onTyping, log = console.log, typingMsPerChar = 12, typingMaxMs = 2500 }) {
     this.authDir = authDir;
     this.logger = logger;
     this.isAllowedGroup = isAllowedGroup;
     this.onMessage = onMessage;
+    this.onTyping = onTyping;
     this.log = log;
     this.typingMsPerChar = typingMsPerChar;
+    this.typingMaxMs = typingMaxMs;
+    this.typingSince = new Map(); // groupId -> when "typing…" started
+    this.othersTyping = new Map(); // groupId -> Set of participants currently typing
     this.recent = new Map(); // message id -> raw WAMessage (for quoting and reacting)
     this.subjects = new Map();
   }
@@ -101,7 +105,9 @@ export class WhatsAppChannel {
           const groups = await this.sock.groupFetchAllParticipating();
           for (const g of Object.values(groups)) {
             this.subjects.set(g.id, g.subject);
-            this.log(`[wa] group ${g.id}  "${g.subject}"  ${this.isAllowedGroup(g.id, g.subject) ? "(bot active)" : "(ignored)"}`);
+            const active = this.isAllowedGroup(g.id, g.subject);
+            this.log(`[wa] group ${g.id}  "${g.subject}"  ${active ? "(bot active)" : "(ignored)"}`);
+            if (active) this.watchTyping(g.id);
           }
         } catch (e) {
           this.log(`[wa] could not list groups: ${e.message}`);
@@ -125,11 +131,29 @@ export class WhatsAppChannel {
         if (!g.id || typeof g.subject !== "string") continue;
         const was = this.subjects.get(g.id);
         this.subjects.set(g.id, g.subject);
-        if (was !== g.subject) this.log(`[wa] group ${g.id}  "${g.subject}"  ${this.isAllowedGroup(g.id, g.subject) ? "(bot active)" : "(ignored)"}`);
+        if (was !== g.subject) {
+          const active = this.isAllowedGroup(g.id, g.subject);
+          this.log(`[wa] group ${g.id}  "${g.subject}"  ${active ? "(bot active)" : "(ignored)"}`);
+          if (active) this.watchTyping(g.id);
+        }
       }
     };
     this.sock.ev.on("groups.upsert", onGroups);
     this.sock.ev.on("groups.update", onGroups);
+
+    // Someone typing in an active group: tell the agent, so it waits for their next line.
+    this.sock.ev.on("presence.update", ({ id, presences }) => {
+      if (!isJidGroup(id) || !this.onTyping || !this.isAllowedGroup(id, this.subjects.get(id) || "")) return;
+      const typing = this.othersTyping.get(id) || new Set();
+      for (const [who, p] of Object.entries(presences || {})) {
+        if (jidNormalizedUser(who) === this.me) continue;
+        if (p?.lastKnownPresence === "composing" || p?.lastKnownPresence === "recording") typing.add(who);
+        else typing.delete(who);
+      }
+      const was = (this.othersTyping.get(id)?.size || 0) > 0;
+      this.othersTyping.set(id, typing);
+      if (typing.size > 0 || was) this.onTyping(id, typing.size > 0);
+    });
 
     this.sock.ev.on("messages.upsert", async ({ messages, type }) => {
       if (type !== "notify") return; // ignore history sync
@@ -161,15 +185,37 @@ export class WhatsAppChannel {
     return out;
   }
 
+  // Best effort: some WhatsApp setups don't deliver group presence. Batching works without it.
+  async watchTyping(groupId) {
+    try {
+      await this.sock.presenceSubscribe(groupId);
+    } catch {}
+  }
+
+  async startTyping(groupId) {
+    if (this.typingSince.has(groupId)) return;
+    this.typingSince.set(groupId, Date.now());
+    try {
+      await this.sock.sendPresenceUpdate("composing", groupId);
+    } catch {}
+  }
+
+  async stopTyping(groupId) {
+    if (!this.typingSince.delete(groupId)) return;
+    try {
+      await this.sock.sendPresenceUpdate("paused", groupId);
+    } catch {}
+  }
+
   async sendText(groupId, text, { quotedId, mentions = [] } = {}) {
     const jids = mentions.filter((m) => m.includes("@"));
     const body = this.withMentions(text, jids);
-    // Look human: show "typing…" for a moment proportional to the length.
-    try {
-      await this.sock.sendPresenceUpdate("composing", groupId);
-      await sleep(Math.min(6000, 800 + body.length * this.typingMsPerChar));
-      await this.sock.sendPresenceUpdate("paused", groupId);
-    } catch {}
+    // Look human: show "typing…" briefly. Time already spent typing (while the model thought) counts.
+    const target = Math.min(this.typingMaxMs, 500 + body.length * this.typingMsPerChar);
+    await this.startTyping(groupId);
+    const shown = Date.now() - this.typingSince.get(groupId);
+    if (target > shown) await sleep(target - shown);
+    await this.stopTyping(groupId);
     const quoted = quotedId ? this.recent.get(quotedId) : undefined;
     const sent = await this.sock.sendMessage(groupId, { text: body, mentions: jids }, quoted ? { quoted } : {});
     return sent?.key?.id;
