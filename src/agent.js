@@ -283,10 +283,11 @@ export class DeskAgent {
       }[category];
       text = lead || `This needs a check on your specific case${who ? `, ${who}` : ""}, so I've asked ${tag} to confirm here shortly.`;
     }
-    if (expert.contact && !text.includes(expert.contact)) {
-      // The model sometimes writes its own "you can reach X directly" line without the number: replace it.
-      text = text.replace(/\s*You can (also )?reach [^.\n]*directly[^.\n]*\.?/gi, "").trim();
-      text += `\nYou can also reach ${expert.name} directly on ${expert.contact}.`;
+    if (!expert.contact || !text.includes(expert.contact)) {
+      // The model sometimes writes its own "you can reach X directly" line, with no number or a blank one.
+      // Drop it, and add the real contact line only when a contact is configured.
+      text = text.replace(/\s*You can (also )?reach [^\n]*?directly[^\n]*?(\.(?=\s|$)|$)/gi, "").trim();
+      if (expert.contact) text += `\nYou can also reach ${expert.name} directly on ${expert.contact}.`;
     }
     return text;
   }

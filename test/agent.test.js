@@ -180,6 +180,13 @@ test("escalation contact line is not duplicated when the model writes its own", 
   assert.match(msg, /\+91 90000 00000/);
 });
 
+test("no blank contact line when the expert has no number configured", async () => {
+  const { DeskAgent } = await import("../src/agent.js");
+  const agent = Object.create(DeskAgent.prototype);
+  const out = agent.holdingMessage("money", { senderName: "Rahul" }, { name: "Asha", contact: "" }, "Let me get @Asha to confirm this for you. You can also reach them directly on .");
+  assert.equal(out, "Let me get @Asha to confirm this for you.");
+});
+
 test("helpers: first names and subject parsing", () => {
   assert.equal(firstName("~ Mr DEV KUMAR (DEVU)"), "Dev");
   assert.equal(firstName("SUNIL RAO, ADVOCATE"), "Sunil");
